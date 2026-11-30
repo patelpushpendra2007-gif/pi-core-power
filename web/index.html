@@ -99,6 +99,12 @@
           <span class="badge-session" id="sessionLabel">Session: web-default</span>
         </div>
         <div class="spatial-controls">
+          <label class="sr-only" for="hudThemeSelect">HUD Theme</label>
+          <select id="hudThemeSelect" class="hud-theme-select" aria-label="HUD Theme">
+            <option value="jarvis">J.A.R.V.I.S. Tactical HUD</option>
+            <option value="cyberpunk">Cyberpunk Overdrive</option>
+            <option value="deep-space">Deep Space Quantum</option>
+          </select>
           <button id="sceneMenuBtn" class="chip hud-control" type="button" aria-expanded="false" aria-controls="sceneMenu">Bg Video / Scene</button>
           <button class="chip hud-control fx-toggle" id="fxModeBtn" type="button" aria-label="Change 3D engine quality">3D Engine · Ultra</button>
           <div id="sceneMenu" class="scene-menu hidden" role="group" aria-label="Background video and scenes">
@@ -138,7 +144,7 @@
               <span>LOCAL CONTROL · SECURE SESSION</span>
             </div>
           </div>
-          <div class="core-stage" id="coreStage" aria-label="Animated 3D holographic neural core">
+          <div class="core-stage" id="coreStage" aria-label="Expressive animated 3D holographic AI avatar">
             <canvas id="coreCanvas" aria-hidden="true"></canvas>
             <div class="core-css-fallback" aria-hidden="true">
               <span class="fallback-particle particle-a"></span>
@@ -151,7 +157,9 @@
               <span class="fallback-ring ring-three"></span>
               <span class="fallback-sphere"><span class="sphere-grid"></span></span>
             </div>
-            <div class="core-stage-caption"><span class="core-caption-pip"></span><span id="coreStageLabel" aria-live="polite">NEURAL CORE / IDLE</span></div>
+            <div class="avatar-reticle" aria-hidden="true"></div>
+            <div id="liveVoiceCaptions" class="live-voice-captions" aria-live="polite">Live Voice HUD standing by</div>
+            <div class="core-stage-caption"><span class="core-caption-pip"></span><span id="coreStageLabel" aria-live="polite">HOLOGRAPHIC AVATAR / IDLE</span></div>
           </div>
         </div>
       </div>
@@ -163,6 +171,7 @@
         <input type="file" id="fileInput" hidden />
         <button id="attachBtn" class="icon-btn" title="Attach PDF, DOCX, XLSX, CSV, Image, or Audio">📎</button>
         <button id="micBtn" class="icon-btn" title="Voice Input (Browser Speech-to-Text)">🎤</button>
+        <button id="liveVoiceBtn" class="live-voice-btn" type="button" aria-pressed="false" title="Start hands-free Live Voice HUD">Live Voice</button>
         <textarea id="promptInput" rows="1" placeholder="Ask PCP 6.1 anything (Hindi, Hinglish, English...) — Shift+Enter for newline"></textarea>
         <label class="thinking-toggle" title="Use native provider thinking or a concise structured reasoning outline">
           <input type="checkbox" id="extendedThinkingToggle" />

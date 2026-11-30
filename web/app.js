@@ -12,6 +12,7 @@ const state = {
   activeArtifactVersion: 0,
   engineQuality: readEnginePreference(),
   fxMode: "full",
+  hudTheme: readHudThemePreference(),
   backgroundScene: "nebula",
   backgroundVideoUrl: "",
   ownsBackgroundVideoUrl: false,
@@ -23,6 +24,24 @@ const state = {
   streaming: false,
   reasoning: false,
   voicePlaying: false,
+  liveVoiceMode: false,
+  liveVoiceRecognition: null,
+  awaitingVoiceRequest: false,
+  micListening: false,
+  microphoneStream: null,
+  microphoneContext: null,
+  microphoneAnalyser: null,
+  microphoneSamples: null,
+  playbackContext: null,
+  playbackAnalyser: null,
+  playbackSamples: null,
+  playbackAudio: null,
+  speechMode: "",
+  speechToken: 0,
+  speechBoundaryStart: 0,
+  speechBoundaryDuration: 220,
+  speechBoundaryPeak: 0,
+  voiceAmplitude: 0,
   pulse: 0,
   pointerX: 0,
   pointerY: 0,
@@ -64,6 +83,68 @@ function readEnginePreference() {
   } catch {
     return "ultra";
   }
+}
+
+function readHudThemePreference() {
+  try {
+    const saved = localStorage.getItem("pcp-hud-theme");
+    return ["jarvis", "cyberpunk", "deep-space"].includes(saved) ? saved : "jarvis";
+  } catch {
+    return "jarvis";
+  }
+}
+
+function hudPalette() {
+  return {
+    jarvis: {
+      core: 0x5beaff,
+      inner: 0xffc96a,
+      thinking: 0xa682ff,
+      background: "#174f94",
+      floor: 0x4ca3ba,
+      ribbons: [0x43dfff, 0xffc96a, 0x63ffe1],
+      stars: [0x72dfff, 0xffe6af, 0xf4fbff],
+    },
+    cyberpunk: {
+      core: 0xff49d7,
+      inner: 0xffdf4a,
+      thinking: 0xff69df,
+      background: "#63105e",
+      floor: 0xffd534,
+      ribbons: [0xff42d7, 0xffdf4a, 0x42eaff],
+      stars: [0xff8ce8, 0xffe564, 0x9df6ff],
+    },
+    "deep-space": {
+      core: 0xb69aff,
+      inner: 0x66c7ff,
+      thinking: 0xdda5ff,
+      background: "#39216e",
+      floor: 0x7565c8,
+      ribbons: [0xa98bff, 0x5d9dff, 0xe7eeff],
+      stars: [0xd6c8ff, 0x83aaff, 0xffffff],
+    },
+  }[state.hudTheme] || {
+    core: 0x5beaff,
+    inner: 0xffc96a,
+    thinking: 0xa682ff,
+    background: "#174f94",
+    floor: 0x4ca3ba,
+    ribbons: [0x43dfff, 0xffc96a, 0x63ffe1],
+    stars: [0x72dfff, 0xffe6af, 0xf4fbff],
+  };
+}
+
+function getCorePalette(mode) {
+  const theme = hudPalette();
+  if (mode === "critical") return [0xff624d, theme.inner];
+  if (mode === "thinking") return [theme.thinking, theme.core];
+  return [theme.core, theme.inner];
+}
+
+function syncHudTheme() {
+  document.body.dataset.hudTheme = state.hudTheme;
+  const selector = el("hudThemeSelect");
+  if (selector) selector.value = state.hudTheme;
 }
 
 function qualityPixelRatio() {
@@ -279,27 +360,26 @@ function drawBackground(timestamp) {
   const seconds = timestamp * 0.001;
   const mode = visualState();
   const speed = mode === "critical" ? 1.85 : mode === "thinking" ? 1.35 : mode === "streaming" ? 0.9 : 0.22;
-  const palette = {
-    nebula: { id: 0, color: "#174f94", floor: 0x2479a9 },
-    tunnel: { id: 1, color: "#24478f", floor: 0x514bb0 },
-    matrix: { id: 2, color: "#17633e", floor: 0x1c9a63 },
-    solar: { id: 3, color: "#8c3d1b", floor: 0xe87532 },
-  }[state.backgroundScene] || { id: 0, color: "#174f94", floor: 0x2479a9 };
+  const sceneId = { nebula: 0, tunnel: 1, matrix: 2, solar: 3 }[state.backgroundScene] || 0;
+  const theme = hudPalette();
+  const colors = getCorePalette(mode);
   visual.shaderMaterial.uniforms.uTime.value = seconds;
-  visual.shaderMaterial.uniforms.uTheme.value = palette.id;
-  if (mode === "thinking") visual.shaderMaterial.uniforms.uTint.value.set("#6037a0");
-  else if (mode === "critical") visual.shaderMaterial.uniforms.uTint.value.set("#963c25");
-  else if (mode === "streaming") visual.shaderMaterial.uniforms.uTint.value.set("#1a689c");
-  else visual.shaderMaterial.uniforms.uTint.value.set(palette.color);
-  visual.floor.material.color.setHex(palette.floor);
+  visual.shaderMaterial.uniforms.uTheme.value = sceneId;
+  visual.shaderMaterial.uniforms.uTint.value.setHex(colors[0]);
+  visual.floor.material.color.setHex(theme.floor);
   visual.floor.material.opacity = state.backgroundScene === "matrix" ? 0.5 : 0.32;
+  visual.ribbonGroup.children.forEach((ribbon, index) => ribbon.material.color.setHex(theme.ribbons[index]));
   visual.ribbonGroup.rotation.y = Math.sin(seconds * 0.11) * 0.1;
   visual.ribbonGroup.rotation.z = Math.sin(seconds * 0.08) * 0.045;
   visual.tunnelRings.visible = state.backgroundScene === "tunnel";
   visual.tunnelRings.rotation.z = seconds * 0.04 * speed;
+  visual.tunnelRings.children.forEach((ring, index) => ring.material.color.setHex(theme.ribbons[index % theme.ribbons.length]));
   visual.solar.visible = state.backgroundScene === "solar";
+  visual.solar.material.color.setHex(theme.inner);
   visual.solar.scale.setScalar(1 + Math.sin(seconds * 0.9) * 0.04 + state.pulse * 0.12);
-  for (const layer of visual.starLayers) {
+  for (let layerIndex = 0; layerIndex < visual.starLayers.length; layerIndex += 1) {
+    const layer = visual.starLayers[layerIndex];
+    layer.points.material.color.setHex(theme.stars[layerIndex]);
     const positions = layer.points.geometry.attributes.position;
     const stride = layer.speed * speed;
     const activeCount = Math.floor(positions.count * qualityStarFactor());
@@ -358,6 +438,7 @@ function setBackgroundScene(scene) {
 }
 
 function initCoreVisuals() {
+  syncHudTheme();
   state.fxMode = state.engineQuality === "ultra" ? "full" : "lite";
   syncFxMode();
   bindTiltCards();
@@ -507,6 +588,63 @@ async function loadThreeCore() {
     coreGroup.add(shell, inner, glow, plasma);
     coreScene.add(coreGroup);
 
+    const avatarGroup = new THREE.Group();
+    avatarGroup.position.z = 0.32;
+    coreGroup.add(avatarGroup);
+    const headShell = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.72, 2),
+      new THREE.MeshBasicMaterial({ color: 0x78edff, wireframe: true, transparent: true, opacity: 0.26, depthWrite: false }),
+    );
+    headShell.scale.set(0.82, 1.12, 0.66);
+    const faceGlow = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 28, 20),
+      new THREE.MeshBasicMaterial({ color: 0x0b3152, transparent: true, opacity: 0.56, depthWrite: false }),
+    );
+    faceGlow.scale.set(0.76, 1.03, 0.54);
+    faceGlow.position.z = 0.06;
+    const visor = new THREE.Mesh(
+      new THREE.BoxGeometry(1.05, 0.24, 0.08),
+      new THREE.MeshBasicMaterial({ color: 0x55eaff, transparent: true, opacity: 0.12, depthWrite: false }),
+    );
+    visor.position.set(0, 0.17, 0.42);
+    const eyes = [];
+    for (const eyeX of [-0.235, 0.235]) {
+      const eye = new THREE.Mesh(
+        new THREE.BoxGeometry(0.31, 0.045, 0.028),
+        new THREE.MeshBasicMaterial({ color: 0x83f6ff, transparent: true, opacity: 0.95 }),
+      );
+      eye.position.set(eyeX, 0.18, 0.48);
+      avatarGroup.add(eye);
+      eyes.push(eye);
+    }
+    const scanLine = new THREE.Mesh(
+      new THREE.BoxGeometry(0.92, 0.012, 0.03),
+      new THREE.MeshBasicMaterial({ color: 0xc3f8ff, transparent: true, opacity: 0.85 }),
+    );
+    scanLine.position.set(0, 0.18, 0.51);
+    scanLine.visible = false;
+    const mouthBars = [];
+    const mouthGeometry = new THREE.BoxGeometry(0.033, 0.13, 0.025);
+    const mouthMaterial = new THREE.MeshBasicMaterial({ color: 0x78efff, transparent: true, opacity: 0.9 });
+    for (let index = 0; index < 13; index += 1) {
+      const bar = new THREE.Mesh(mouthGeometry, mouthMaterial);
+      bar.position.set((index - 6) * 0.047, -0.34, 0.48);
+      avatarGroup.add(bar);
+      mouthBars.push(bar);
+    }
+    const acousticRings = [];
+    for (let index = 0; index < 3; index += 1) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.21 + index * 0.08, 0.005, 4, 48),
+        new THREE.MeshBasicMaterial({ color: 0x69eaff, transparent: true, opacity: 0.38 - index * 0.08, depthWrite: false }),
+      );
+      ring.position.set(0, -0.34, 0.43 - index * 0.012);
+      ring.scale.y = 0.34;
+      avatarGroup.add(ring);
+      acousticRings.push(ring);
+    }
+    avatarGroup.add(headShell, faceGlow, visor, scanLine);
+
     const ringGroup = new THREE.Group();
     const rings = [];
     for (let index = 0; index < 3; index += 1) {
@@ -575,9 +713,18 @@ async function loadThreeCore() {
       ringGroup,
       dataParticles,
       particles,
+      avatarGroup,
+      headShell,
+      faceGlow,
+      visor,
+      eyes,
+      scanLine,
+      mouthBars,
+      acousticRings,
       targetColor: new THREE.Color(0x62efff),
       targetInnerColor: new THREE.Color(0x3c9aff),
       lastState: "",
+      lastTheme: "",
     };
     resizeCore();
     window.addEventListener("resize", resizeCore, { passive: true });
@@ -590,7 +737,7 @@ async function loadThreeCore() {
       cancelAnimationFrame(coreFrame);
       coreFrame = 0;
       document.body.classList.remove("three-ready");
-      el("coreStageLabel").textContent = "NEURAL CORE / CSS HOLOGRAM";
+      el("coreStageLabel").textContent = "HOLOGRAPHIC AVATAR / CSS HOLOGRAM";
       if (coreResizeObserver) coreResizeObserver.disconnect();
       if (coreRenderer) coreRenderer.dispose();
       coreRenderer = null;
@@ -599,7 +746,7 @@ async function loadThreeCore() {
       coreCamera = null;
     });
     document.body.classList.add("three-ready");
-    el("coreStageLabel").textContent = "NEURAL CORE / LIVE";
+    el("coreStageLabel").textContent = "HOLOGRAPHIC AVATAR / LIVE";
     coreLoadStarted = false;
     startCoreLoop();
   } catch {
@@ -612,7 +759,7 @@ async function loadThreeCore() {
     coreScene = null;
     coreCamera = null;
     const label = el("coreStageLabel");
-    if (label) label.textContent = "NEURAL CORE / CSS HOLOGRAM";
+    if (label) label.textContent = "HOLOGRAPHIC AVATAR / CSS HOLOGRAM";
   }
 }
 
@@ -641,10 +788,10 @@ function updateCoreState() {
   shell.classList.remove("state-idle", "state-thinking", "state-streaming", "state-critical");
   shell.classList.add(`state-${mode}`);
   const labels = {
-    idle: ["CORE · IDLE", "Neural core standing by", "NEURAL CORE / IDLE"],
-    thinking: ["CORE · REASONING", "Reasoning pathways active", "NEURAL CORE / REASONING"],
-    streaming: ["CORE · STREAMING", "Live response stream active", "NEURAL CORE / STREAMING"],
-    critical: ["CORE · INSTANT", "Critical response mode engaged", "NEURAL CORE / INSTANT"],
+    idle: ["CORE · IDLE", "Neural core standing by", "HOLOGRAPHIC AVATAR / IDLE"],
+    thinking: ["CORE · REASONING", "Reasoning pathways active", "HOLOGRAPHIC AVATAR / REASONING"],
+    streaming: ["CORE · STREAMING", "Live response stream active", "HOLOGRAPHIC AVATAR / SPEAKING"],
+    critical: ["CORE · INSTANT", "Critical response mode engaged", "HOLOGRAPHIC AVATAR / INSTANT"],
   };
   const [header, hero, caption] = labels[mode];
   if (el("coreStatusText")) el("coreStatusText").textContent = header;
@@ -656,6 +803,42 @@ function updateCoreState() {
 
 function pulseCore(amount = 0.35) {
   state.pulse = Math.min(1, state.pulse + amount);
+}
+
+function readAudioLevel(analyser, samples) {
+  if (!analyser || !samples) return 0;
+  analyser.getByteTimeDomainData(samples);
+  let energy = 0;
+  for (const sample of samples) {
+    const centered = (sample - 128) / 128;
+    energy += centered * centered;
+  }
+  return Math.min(1, Math.sqrt(energy / samples.length) * 4.5);
+}
+
+function updateVoiceAmplitude(timestamp) {
+  const now = timestamp || performance.now();
+  let speechLevel = 0;
+  if (state.voicePlaying) {
+    if (state.speechMode === "synthesis") {
+      const progress = (now - state.speechBoundaryStart) / state.speechBoundaryDuration;
+      if (progress >= 0 && progress < 1) {
+        speechLevel = state.speechBoundaryPeak * Math.sin(progress * Math.PI) *
+          (0.72 + 0.28 * Math.abs(Math.sin(progress * Math.PI * 4)));
+      } else {
+        speechLevel = 0.12 + Math.max(0, Math.sin(now * 0.035)) * 0.12;
+      }
+    } else {
+      speechLevel = readAudioLevel(state.playbackAnalyser, state.playbackSamples);
+      if (speechLevel < 0.04) speechLevel = 0.1 + Math.max(0, Math.sin(now * 0.04)) * 0.1;
+    }
+  }
+  const microphoneLevel = state.micListening
+    ? readAudioLevel(state.microphoneAnalyser, state.microphoneSamples)
+    : 0;
+  const target = Math.max(speechLevel, state.voicePlaying ? 0 : microphoneLevel);
+  state.voiceAmplitude += (target - state.voiceAmplitude) * (target > state.voiceAmplitude ? 0.42 : 0.18);
+  return state.voiceAmplitude;
 }
 
 function startCoreLoop() {
@@ -679,24 +862,23 @@ function renderCoreFrame(timestamp) {
   const amplitude = mode === "critical" ? 0.095 : mode === "thinking" ? 0.065 : mode === "streaming" ? 0.075 : 0.027;
   const visuals = coreVisuals;
   const { THREE } = visuals;
-  const pulse = state.voicePlaying
-    ? 0.32 + (Math.sin(timestamp * 0.022) + 1) * 0.18
-    : state.pulse;
-  const palette = mode === "critical"
-    ? [0xffb64d, 0xff615b]
-    : mode === "thinking"
-      ? [0xc1a0ff, 0x805cff]
-      : mode === "streaming"
-        ? [0x79f5ff, 0x438cff]
-        : [0x62efff, 0x3c83ff];
-  if (visuals.lastState !== mode) {
+  const audioAmplitude = updateVoiceAmplitude(timestamp);
+  const pulse = Math.max(state.voicePlaying || state.micListening ? audioAmplitude : 0, state.pulse);
+  const palette = getCorePalette(mode);
+  if (visuals.lastState !== mode || visuals.lastTheme !== state.hudTheme) {
     visuals.targetColor.setHex(palette[0]);
     visuals.targetInnerColor.setHex(palette[1]);
     visuals.lastState = mode;
+    visuals.lastTheme = state.hudTheme;
   }
   visuals.shell.material.color.lerp(visuals.targetColor, 0.075);
   visuals.inner.material.color.lerp(visuals.targetInnerColor, 0.075);
   visuals.glow.material.color.lerp(visuals.targetColor, 0.06);
+  visuals.headShell.material.color.lerp(visuals.targetColor, 0.06);
+  visuals.faceGlow.material.color.lerp(visuals.targetInnerColor, 0.06);
+  visuals.visor.material.color.lerp(visuals.targetColor, 0.08);
+  visuals.mouthBars[0].material.color.lerp(visuals.targetColor, 0.08);
+  visuals.acousticRings.forEach((ring) => ring.material.color.lerp(visuals.targetColor, 0.05));
   visuals.plasmaMaterial.uniforms.uTime.value = time;
   visuals.plasmaMaterial.uniforms.uColor.value.lerp(visuals.targetColor, 0.08);
   visuals.plasmaMaterial.uniforms.uPulse.value = pulse;
@@ -705,6 +887,17 @@ function renderCoreFrame(timestamp) {
   visuals.coreGroup.rotation.x += speed * 0.006;
   visuals.coreGroup.rotation.y += (state.coreDragY + state.pointerX * 0.2 - visuals.coreGroup.rotation.y * 0.025) * 0.025;
   visuals.coreGroup.rotation.x += (state.coreDragX - state.pointerY * 0.12 - visuals.coreGroup.rotation.x * 0.025) * 0.025;
+  const nod = mode === "streaming" ? Math.sin(time * 4.1) * 0.035 : Math.sin(time * 0.7) * 0.012;
+  visuals.avatarGroup.rotation.y += (state.pointerX * 0.18 + state.coreDragY * 0.14 - visuals.avatarGroup.rotation.y) * 0.055;
+  visuals.avatarGroup.rotation.x += (-state.pointerY * 0.1 + state.coreDragX * 0.1 + nod - visuals.avatarGroup.rotation.x) * 0.055;
+  visuals.avatarGroup.rotation.z = Math.sin(time * 0.46) * 0.018;
+  const blink = Math.pow(Math.max(0, Math.sin(time * 1.34 - 0.8)), 22);
+  visuals.eyes.forEach((eye) => {
+    eye.scale.y = Math.max(0.08, 1 - blink * 0.94);
+    eye.material.color.lerp(visuals.targetColor, 0.06);
+  });
+  visuals.scanLine.visible = mode === "thinking";
+  visuals.scanLine.position.y = 0.17 + Math.sin(time * 3.2) * 0.19;
   const breath = 1 + Math.sin(time * (mode === "idle" ? 1.4 : 4.2)) * (0.025 + pulse * 0.055);
   visuals.coreGroup.scale.setScalar(breath);
   visuals.ringGroup.rotation.y += speed * 0.003;
@@ -717,6 +910,16 @@ function renderCoreFrame(timestamp) {
   });
   visuals.dataParticles.rotation.z += speed * 0.008;
   visuals.dataParticles.material.color.lerp(visuals.targetColor, 0.035);
+  visuals.mouthBars.forEach((bar, index) => {
+    const localWave = 0.28 + 0.72 * Math.abs(Math.sin(time * 10 + index * 0.72));
+    const height = 0.035 + audioAmplitude * localWave * 0.28;
+    bar.scale.y = height / 0.13;
+    bar.position.y = -0.34 + height * 0.5;
+  });
+  visuals.acousticRings.forEach((ring, index) => {
+    ring.scale.set(0.76 + audioAmplitude * (0.9 + index * 0.18), 0.34 + audioAmplitude * 0.24, 1);
+    ring.material.opacity = 0.18 + audioAmplitude * (0.62 - index * 0.13);
+  });
   visuals.particles.rotation.y += speed * 0.00065;
   visuals.particles.rotation.x = Math.sin(time * 0.16) * 0.05;
 
@@ -878,6 +1081,18 @@ function bindEvents() {
     window.setTimeout(() => shell.classList.remove("mode-changing"), 350);
   });
   el("fxModeBtn").addEventListener("click", cycleFxMode);
+  el("hudThemeSelect").addEventListener("change", (event) => {
+    const theme = event.target.value;
+    if (!["jarvis", "cyberpunk", "deep-space"].includes(theme)) return;
+    state.hudTheme = theme;
+    try {
+      localStorage.setItem("pcp-hud-theme", theme);
+    } catch {
+      // The selected theme remains active until the page closes.
+    }
+    syncHudTheme();
+  });
+  el("liveVoiceBtn").addEventListener("click", toggleLiveVoiceMode);
   el("sceneMenuBtn").addEventListener("click", () => {
     const menu = el("sceneMenu");
     const open = menu.classList.contains("hidden");
@@ -1022,6 +1237,10 @@ async function sendMessage() {
   const text = input.value.trim();
   if (!text && !state.attachments.length) return;
 
+  if (state.liveVoiceMode) {
+    state.awaitingVoiceRequest = true;
+    stopLiveRecognition();
+  }
   appendUserBubble(text || "[Attachment]");
   input.value = "";
 
@@ -1043,7 +1262,9 @@ async function sendMessage() {
   state.attachments = [];
   renderAttachments();
   state.streaming = true;
+  state.awaitingVoiceRequest = false;
   state.reasoning = payload.extended_thinking || payload.multi_agent;
+  if (state.liveVoiceMode) updateVoiceCaption("Processing your request…");
   updateCoreState();
 
   try {
@@ -1106,6 +1327,9 @@ async function sendMessage() {
       appendAssistantResponse(completed);
       renderResponseArtifacts(completed);
       renderMemoryConsent(completed.pending_memory_proposals || []);
+      if (state.liveVoiceMode && completed.answer) {
+        void speakText(completed.answer, completed.language?.code || "en");
+      }
     } else if (!failed) {
       pending.bubble.textContent = "The response stream ended before completion.";
     }
@@ -1115,6 +1339,9 @@ async function sendMessage() {
     state.streaming = false;
     state.reasoning = false;
     updateCoreState();
+    if (state.liveVoiceMode && !state.voicePlaying) {
+      window.setTimeout(resumeLiveListening, 350);
+    }
   }
 }
 
@@ -1938,35 +2165,8 @@ function appendAssistantResponse(resp) {
     state.workspaceChanges = resp.workspace_changes;
   }
 
-  el(speakBtnId).addEventListener("click", async () => {
-    const r = await fetch("/api/voice/speak", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: resp.answer.slice(0, 1200), language: resp.language?.code || "en" }),
-    });
-    if (r.ok) {
-      const d = await r.json();
-      const audio = new Audio(d.url);
-      audio.addEventListener("play", () => {
-        state.voicePlaying = true;
-        pulseCore(0.75);
-        updateCoreState();
-      });
-      audio.addEventListener("ended", () => {
-        state.voicePlaying = false;
-        updateCoreState();
-      });
-      audio.addEventListener("error", () => {
-        state.voicePlaying = false;
-        updateCoreState();
-      });
-      try {
-        await audio.play();
-      } catch {
-        state.voicePlaying = false;
-        updateCoreState();
-      }
-    }
+  el(speakBtnId).addEventListener("click", () => {
+    void speakText(resp.answer.slice(0, 1200), resp.language?.code || "en");
   });
 }
 
@@ -2032,23 +2232,346 @@ async function openToolsModal() {
   el("modalBackdrop").classList.remove("hidden");
 }
 
+function updateVoiceCaption(text) {
+  const caption = el("liveVoiceCaptions");
+  if (caption) caption.textContent = text;
+}
+
+function syncLiveVoiceUI() {
+  const shell = document.querySelector(".app-shell");
+  const button = el("liveVoiceBtn");
+  shell?.classList.toggle("live-voice-mode", state.liveVoiceMode);
+  if (!button) return;
+  button.setAttribute("aria-pressed", String(state.liveVoiceMode));
+  button.textContent = state.liveVoiceMode ? "Live Voice · On" : "Live Voice";
+  button.title = state.liveVoiceMode
+    ? "Stop hands-free Live Voice HUD"
+    : "Start hands-free Live Voice HUD";
+}
+
+async function startMicrophoneMonitor() {
+  if (state.microphoneStream && state.microphoneAnalyser) return true;
+  const getUserMedia = navigator.mediaDevices?.getUserMedia;
+  const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+  if (!getUserMedia || !AudioContextConstructor) {
+    updateVoiceCaption("Live microphone analysis is unavailable in this browser.");
+    return false;
+  }
+  try {
+    const stream = await getUserMedia.call(navigator.mediaDevices, {
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false,
+    });
+    const context = new AudioContextConstructor();
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 512;
+    analyser.smoothingTimeConstant = 0.76;
+    context.createMediaStreamSource(stream).connect(analyser);
+    state.microphoneStream = stream;
+    state.microphoneContext = context;
+    state.microphoneAnalyser = analyser;
+    state.microphoneSamples = new Uint8Array(analyser.fftSize);
+    state.micListening = true;
+    await context.resume();
+    return true;
+  } catch (error) {
+    state.microphoneStream?.getTracks().forEach((track) => track.stop());
+    state.microphoneStream = null;
+    state.microphoneContext?.close().catch(() => {});
+    state.microphoneContext = null;
+    state.microphoneAnalyser = null;
+    state.microphoneSamples = null;
+    state.micListening = false;
+    updateVoiceCaption(`Microphone access failed: ${error.name || "permission unavailable"}.`);
+    return false;
+  }
+}
+
+async function stopMicrophoneMonitor() {
+  state.micListening = false;
+  state.microphoneStream?.getTracks().forEach((track) => track.stop());
+  state.microphoneStream = null;
+  state.microphoneAnalyser = null;
+  state.microphoneSamples = null;
+  if (state.microphoneContext) {
+    const context = state.microphoneContext;
+    state.microphoneContext = null;
+    try {
+      await context.close();
+    } catch {
+      // The audio context may already be closed by the browser.
+    }
+  }
+}
+
+function stopLiveRecognition() {
+  const recognition = state.liveVoiceRecognition;
+  state.liveVoiceRecognition = null;
+  if (!recognition) return;
+  try {
+    recognition.stop();
+  } catch {
+    // Recognition may have ended naturally between a result and this call.
+  }
+}
+
+function startLiveRecognition() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!state.liveVoiceMode || state.streaming || state.voicePlaying || state.awaitingVoiceRequest ||
+    state.liveVoiceRecognition || !SpeechRecognition) return;
+  const recognition = new SpeechRecognition();
+  const language = el("langSelect").value;
+  recognition.lang = language === "hi" || language === "hinglish"
+    ? "hi-IN"
+    : language === "en" || !language
+      ? "en-IN"
+      : language;
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  state.liveVoiceRecognition = recognition;
+  recognition.onstart = () => {
+    el("micBtn").classList.add("recording");
+    updateVoiceCaption("Listening — speak naturally.");
+  };
+  recognition.onresult = (event) => {
+    let interim = "";
+    const finalParts = [];
+    for (let index = event.resultIndex || 0; index < event.results.length; index += 1) {
+      const result = event.results[index];
+      const transcript = result[0]?.transcript?.trim();
+      if (!transcript) continue;
+      if (result.isFinal) finalParts.push(transcript);
+      else interim += `${transcript} `;
+    }
+    if (interim.trim()) updateVoiceCaption(`You: ${interim.trim()}`);
+    const finalText = finalParts.join(" ").trim();
+    if (!finalText || state.streaming || state.awaitingVoiceRequest) return;
+    state.awaitingVoiceRequest = true;
+    el("promptInput").value = finalText;
+    updateVoiceCaption(`You: ${finalText}`);
+    pulseCore(0.45);
+    stopLiveRecognition();
+    window.setTimeout(() => {
+      if (!state.liveVoiceMode || !state.awaitingVoiceRequest || state.streaming) return;
+      void sendMessage();
+    }, 60);
+  };
+  recognition.onerror = (event) => {
+    if (!state.liveVoiceMode) return;
+    if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+      void stopLiveVoiceMode("Browser speech recognition permission was denied.");
+    } else if (event.error !== "no-speech" && event.error !== "aborted") {
+      updateVoiceCaption(`Voice recognition error: ${event.error}.`);
+    }
+  };
+  recognition.onend = () => {
+    el("micBtn").classList.remove("recording");
+    if (state.liveVoiceRecognition === recognition) state.liveVoiceRecognition = null;
+    if (state.liveVoiceMode && !state.streaming && !state.voicePlaying && !state.awaitingVoiceRequest) {
+      window.setTimeout(startLiveRecognition, 380);
+    }
+  };
+  try {
+    recognition.start();
+  } catch (error) {
+    state.liveVoiceRecognition = null;
+    updateVoiceCaption(`Could not start voice recognition: ${error.name || "unknown error"}.`);
+  }
+}
+
+function resumeLiveListening() {
+  if (!state.liveVoiceMode || state.streaming || state.voicePlaying || state.awaitingVoiceRequest) return;
+  updateVoiceCaption("Listening — speak naturally.");
+  startLiveRecognition();
+}
+
+async function toggleLiveVoiceMode() {
+  if (state.liveVoiceMode) {
+    await stopLiveVoiceMode();
+    return;
+  }
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    updateVoiceCaption("Live Voice requires browser speech recognition. Try Chrome or Edge.");
+    return;
+  }
+  state.liveVoiceMode = true;
+  syncLiveVoiceUI();
+  updateVoiceCaption("Requesting microphone access…");
+  const microphoneReady = await startMicrophoneMonitor();
+  if (!state.liveVoiceMode) return;
+  if (!microphoneReady) {
+    await stopLiveVoiceMode("Live Voice HUD is off. Microphone access is required.");
+    return;
+  }
+  startLiveRecognition();
+}
+
+async function stopLiveVoiceMode(message = "Live Voice HUD standing by.") {
+  state.liveVoiceMode = false;
+  state.awaitingVoiceRequest = false;
+  stopLiveRecognition();
+  state.speechToken += 1;
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  if (state.playbackAudio) {
+    state.playbackAudio.pause();
+    state.playbackAudio = null;
+  }
+  state.voicePlaying = false;
+  state.speechMode = "";
+  state.voiceAmplitude = 0;
+  if (state.playbackContext) {
+    const context = state.playbackContext;
+    state.playbackContext = null;
+    try {
+      await context.close();
+    } catch {
+      // The browser may close the audio context while stopping playback.
+    }
+  }
+  await stopMicrophoneMonitor();
+  syncLiveVoiceUI();
+  updateVoiceCaption(message);
+  updateCoreState();
+}
+
+function finishSpeech(token) {
+  if (token !== state.speechToken) return;
+  state.voicePlaying = false;
+  state.speechMode = "";
+  state.speechBoundaryPeak = 0;
+  state.voiceAmplitude = 0;
+  state.playbackAnalyser = null;
+  state.playbackSamples = null;
+  state.playbackAudio = null;
+  if (state.playbackContext) {
+    const context = state.playbackContext;
+    state.playbackContext = null;
+    context.close().catch(() => {});
+  }
+  updateCoreState();
+  if (state.liveVoiceMode) window.setTimeout(resumeLiveListening, 350);
+}
+
+function speechLanguage(language) {
+  if (language === "hi" || language === "hinglish") return "hi-IN";
+  if (language === "en" || !language) return "en-IN";
+  return language;
+}
+
+async function speakText(text, language) {
+  const spokenText = String(text || "").trim();
+  if (!spokenText) return;
+  if (state.liveVoiceRecognition) {
+    state.awaitingVoiceRequest = true;
+    stopLiveRecognition();
+  }
+  state.awaitingVoiceRequest = false;
+  const token = ++state.speechToken;
+  state.voicePlaying = true;
+  state.speechMode = "pending";
+  state.speechBoundaryStart = performance.now();
+  state.speechBoundaryDuration = 240;
+  state.speechBoundaryPeak = 0.28;
+  updateCoreState();
+  pulseCore(0.7);
+  if (state.liveVoiceMode) updateVoiceCaption(spokenText);
+
+  if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(spokenText.slice(0, 1600));
+    utterance.lang = speechLanguage(language);
+    state.speechMode = "synthesis";
+    utterance.onstart = () => {
+      if (token !== state.speechToken) return;
+      state.voicePlaying = true;
+      state.speechBoundaryStart = performance.now();
+      state.speechBoundaryPeak = 0.38;
+      updateCoreState();
+    };
+    utterance.onboundary = (event) => {
+      if (token !== state.speechToken) return;
+      const character = utterance.text.charAt(event.charIndex || 0).toLowerCase();
+      const isVowel = /[aeiouаеёиоуыэюя]/i.test(character);
+      state.speechBoundaryStart = performance.now();
+      state.speechBoundaryDuration = Math.max(130, Math.min(440, (event.charLength || 4) * 55));
+      state.speechBoundaryPeak = isVowel ? 0.98 : 0.56;
+      pulseCore(isVowel ? 0.22 : 0.12);
+    };
+    utterance.onend = () => finishSpeech(token);
+    utterance.onerror = () => finishSpeech(token);
+    window.speechSynthesis.speak(utterance);
+    return;
+  }
+
+  try {
+    const response = await fetch("/api/voice/speak", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: spokenText.slice(0, 1200), language: language || "en" }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || "Speech generation failed.");
+    const audio = new Audio(result.url);
+    state.playbackAudio = audio;
+    state.speechMode = "audio";
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (AudioContextConstructor) {
+      try {
+        const context = new AudioContextConstructor();
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 512;
+        const source = context.createMediaElementSource(audio);
+        source.connect(analyser);
+        analyser.connect(context.destination);
+        state.playbackContext = context;
+        state.playbackAnalyser = analyser;
+        state.playbackSamples = new Uint8Array(analyser.fftSize);
+        await context.resume();
+      } catch {
+        state.playbackAnalyser = null;
+        state.playbackSamples = null;
+      }
+    }
+    audio.addEventListener("ended", () => finishSpeech(token), { once: true });
+    audio.addEventListener("error", () => finishSpeech(token), { once: true });
+    await audio.play();
+  } catch (error) {
+    finishSpeech(token);
+    if (state.liveVoiceMode) updateVoiceCaption(`Could not play speech: ${error.message}`);
+  }
+}
+
 function startVoiceInput() {
+  if (state.liveVoiceMode) {
+    void stopLiveVoiceMode();
+    return;
+  }
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) {
     alert("Browser speech recognition unavailable here. You can upload an audio clip via 📎 instead.");
     return;
   }
-  const rec = new SpeechRecognition();
-  const langVal = el("langSelect").value;
-  rec.lang = langVal === "hi" || langVal === "hinglish" ? "hi-IN" : "en-IN";
+  const recognition = new SpeechRecognition();
+  recognition.lang = speechLanguage(el("langSelect").value);
   el("micBtn").classList.add("recording");
-  rec.onresult = (evt) => {
-    el("promptInput").value = evt.results[0][0].transcript;
+  void startMicrophoneMonitor();
+  recognition.onresult = (event) => {
+    el("promptInput").value = event.results[0][0].transcript;
     el("micBtn").classList.remove("recording");
   };
-  rec.onerror = () => el("micBtn").classList.remove("recording");
-  rec.onend = () => el("micBtn").classList.remove("recording");
-  rec.start();
+  recognition.onerror = () => el("micBtn").classList.remove("recording");
+  recognition.onend = () => {
+    el("micBtn").classList.remove("recording");
+    if (!state.liveVoiceMode) void stopMicrophoneMonitor();
+  };
+  try {
+    recognition.start();
+  } catch (error) {
+    el("micBtn").classList.remove("recording");
+    void stopMicrophoneMonitor();
+    updateVoiceCaption(`Could not start voice input: ${error.name || "unknown error"}.`);
+  }
 }
 
 function escapeHtml(str) {
