@@ -10,19 +10,804 @@ const state = {
   artifactVersions: {},
   activeArtifactId: "",
   activeArtifactVersion: 0,
+  engineQuality: readEnginePreference(),
+  fxMode: "full",
+  backgroundScene: "nebula",
+  backgroundVideoUrl: "",
+  ownsBackgroundVideoUrl: false,
+  draggingCore: false,
+  dragPointerX: 0,
+  dragPointerY: 0,
+  coreDragX: 0,
+  coreDragY: 0,
+  streaming: false,
+  reasoning: false,
+  voicePlaying: false,
+  pulse: 0,
+  pointerX: 0,
+  pointerY: 0,
 };
 
 const el = (id) => document.getElementById(id);
+let coreRenderer = null;
+let coreScene = null;
+let coreCamera = null;
+let coreVisuals = null;
+let coreFrame = 0;
+let lastLiteFrame = 0;
+let coreLoadStarted = false;
+let coreResizeObserver = null;
+let drawerCloseTimer = 0;
+let threeModule = null;
+let backgroundRenderer = null;
+let backgroundScene = null;
+let backgroundCamera = null;
+let backgroundVisuals = null;
+let backgroundFrame = 0;
+let backgroundLastFrame = 0;
 const modeDescriptions = {
   critical: "Fastest model, live output, and immediate action-first responses.",
   balanced: "Smart routing, parallel tools, and quick verification.",
   deep: "Gemini 3.0 Pro with full verification for complex work.",
 };
 
+function qualityStarFactor() {
+  return { ultra: 1, balanced: 0.55, lite: 0.2 }[state.engineQuality] || 1;
+}
+
+function readEnginePreference() {
+  try {
+    const saved = localStorage.getItem("pcp-3d-engine-quality");
+    if (["ultra", "balanced", "lite"].includes(saved)) return saved;
+    const legacy = localStorage.getItem("pcp-3d-fx");
+    return legacy === "full" ? "ultra" : "balanced";
+  } catch {
+    return "ultra";
+  }
+}
+
+function qualityPixelRatio() {
+  return Math.min(window.devicePixelRatio || 1, {
+    ultra: 2,
+    balanced: 1.35,
+    lite: 0.85,
+  }[state.engineQuality] || 1);
+}
+
+function getThree() {
+  if (!threeModule) {
+    threeModule = import("https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js");
+  }
+  return threeModule;
+}
+
+function initBackground() {
+  document.body.dataset.scene = state.backgroundScene;
+  window.addEventListener("resize", resizeBackground, { passive: true });
+  void loadThreeBackground();
+}
+
+async function loadThreeBackground() {
+  if (backgroundRenderer) return;
+  try {
+    const THREE = await getThree();
+    const canvas = el("bgCanvas");
+    if (!canvas) return;
+    backgroundRenderer = new THREE.WebGLRenderer({
+      canvas,
+      alpha: true,
+      antialias: state.engineQuality === "ultra",
+      powerPreference: "low-power",
+    });
+    backgroundRenderer.setPixelRatio(qualityPixelRatio());
+    backgroundRenderer.setClearColor(0x020712, 0);
+    backgroundScene = new THREE.Scene();
+    backgroundCamera = new THREE.PerspectiveCamera(58, 1, 0.1, 180);
+    backgroundCamera.position.set(0, 0, 20);
+    backgroundCamera.lookAt(0, 0, -4);
+
+    const shaderMaterial = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uTheme: { value: 0 },
+        uTint: { value: new THREE.Color("#174f94") },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uTheme;
+        uniform vec3 uTint;
+        varying vec2 vUv;
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        }
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        void main() {
+          vec2 p = (vUv - 0.5) * vec2(1.8, 1.0);
+          float t = uTime * 0.035;
+          float n = 0.0;
+          float amplitude = 0.55;
+          for (int i = 0; i < 5; i++) {
+            n += noise(p * (1.7 + float(i) * 0.45) + vec2(t, -t * 0.7)) * amplitude;
+            amplitude *= 0.52;
+          }
+          float cloud = smoothstep(0.34, 0.92, n) * (1.0 - smoothstep(0.48, 1.3, length(p)));
+          float bands = 0.5 + 0.5 * sin((p.x * 7.0 + p.y * 5.0) + t * 5.0 + n * 9.0);
+          vec3 color = uTint * (0.12 + cloud * (0.7 + bands * 0.45));
+          if (uTheme > 0.5 && uTheme < 1.5) color += vec3(0.12, 0.025, 0.2) * cloud;
+          if (uTheme > 1.5 && uTheme < 2.5) color = mix(color, vec3(0.03, 0.28, 0.17), cloud * 0.7);
+          if (uTheme > 2.5) color = mix(color, vec3(0.48, 0.12, 0.035), cloud * 0.8);
+          gl_FragColor = vec4(color, 0.72);
+        }
+      `,
+    });
+    const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), shaderMaterial);
+    backdrop.position.z = -60;
+    backdrop.scale.set(1, 1, 1);
+    backgroundScene.add(backdrop);
+
+    const starLayers = [];
+    const starCounts = [950, 650, 400];
+    const starColors = [0x72dfff, 0x9abaff, 0xffffff];
+    for (let layer = 0; layer < starCounts.length; layer += 1) {
+      const positions = new Float32Array(starCounts[layer] * 3);
+      for (let i = 0; i < starCounts[layer]; i += 1) {
+        positions[i * 3] = (Math.random() - 0.5) * 80;
+        positions[i * 3 + 1] = (Math.random() - 0.5) * 46;
+        positions[i * 3 + 2] = -52 + Math.random() * 65;
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      const points = new THREE.Points(geometry, new THREE.PointsMaterial({
+        color: starColors[layer],
+        size: [0.075, 0.045, 0.025][layer],
+        transparent: true,
+        opacity: [0.66, 0.48, 0.4][layer],
+        sizeAttenuation: true,
+        depthWrite: false,
+      }));
+      points.geometry.setDrawRange(0, Math.floor(starCounts[layer] * qualityStarFactor()));
+      backgroundScene.add(points);
+      starLayers.push({ points, positions, speed: [0.024, 0.011, 0.006][layer] });
+    }
+
+    const floor = new THREE.GridHelper(100, 90, 0x2479a9, 0x12304d);
+    floor.position.set(0, -10, -8);
+    floor.material.transparent = true;
+    floor.material.opacity = 0.32;
+    backgroundScene.add(floor);
+
+    const ribbonGroup = new THREE.Group();
+    const ribbonColors = [0x30b9ff, 0x736dff, 0x33e6d3];
+    for (let index = 0; index < 3; index += 1) {
+      const points = [];
+      for (let step = 0; step <= 28; step += 1) {
+        const x = -24 + step * (48 / 28);
+        const y = Math.sin(step * 0.34 + index * 1.7) * (2.1 + index * 0.5) + (index - 1) * 1.5;
+        points.push(new THREE.Vector3(x, y, -13 - index * 3));
+      }
+      const curve = new THREE.CatmullRomCurve3(points);
+      const ribbon = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, 100, 0.018 + index * 0.006, 5, false),
+        new THREE.MeshBasicMaterial({ color: ribbonColors[index], transparent: true, opacity: 0.38, depthWrite: false }),
+      );
+      ribbonGroup.add(ribbon);
+    }
+    backgroundScene.add(ribbonGroup);
+
+    const tunnelRings = new THREE.Group();
+    for (let index = 0; index < 9; index += 1) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(5 + index * 0.24, 0.016, 4, 90),
+        new THREE.MeshBasicMaterial({ color: index % 2 ? 0x7d69ff : 0x4ce6ff, transparent: true, opacity: 0.28, depthWrite: false }),
+      );
+      ring.position.z = -index * 5.2;
+      ring.scale.setScalar(1 - index * 0.035);
+      tunnelRings.add(ring);
+    }
+    tunnelRings.visible = false;
+    backgroundScene.add(tunnelRings);
+
+    const solar = new THREE.Mesh(
+      new THREE.SphereGeometry(3.2, 32, 24),
+      new THREE.MeshBasicMaterial({ color: 0xff8a36, transparent: true, opacity: 0.16, depthWrite: false }),
+    );
+    solar.position.set(8, 3, -23);
+    solar.visible = false;
+    backgroundScene.add(solar);
+
+    backgroundVisuals = { THREE, shaderMaterial, starLayers, floor, ribbonGroup, tunnelRings, solar, backdrop };
+    resizeBackground();
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      drawBackground(0);
+    } else {
+      startBackgroundLoop();
+    }
+    document.body.classList.add("background-three-ready");
+  } catch {
+    backgroundRenderer?.dispose();
+    backgroundRenderer = null;
+    backgroundScene = null;
+    backgroundCamera = null;
+    backgroundVisuals = null;
+  }
+}
+
+function resizeBackground() {
+  if (!backgroundRenderer || !backgroundCamera) return;
+  const width = Math.max(1, window.innerWidth);
+  const height = Math.max(1, window.innerHeight);
+  backgroundRenderer.setPixelRatio(qualityPixelRatio());
+  backgroundRenderer.setSize(width, height, false);
+  backgroundCamera.aspect = width / height;
+  backgroundCamera.updateProjectionMatrix();
+  if (backgroundVisuals?.backdrop) {
+    const halfHeight = 80 * Math.tan(backgroundVisuals.THREE.MathUtils.degToRad(29));
+    backgroundVisuals.backdrop.scale.set(halfHeight * backgroundCamera.aspect, halfHeight, 1);
+  }
+}
+
+function startBackgroundLoop() {
+  if (!backgroundRenderer || backgroundFrame || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  backgroundFrame = requestAnimationFrame(drawBackground);
+}
+
+function drawBackground(timestamp) {
+  backgroundFrame = 0;
+  if (!backgroundRenderer || !backgroundVisuals) return;
+  const frameLimit = state.engineQuality === "lite" ? 66 : state.engineQuality === "balanced" ? 33 : 0;
+  if (frameLimit && timestamp - backgroundLastFrame < frameLimit) {
+    backgroundFrame = requestAnimationFrame(drawBackground);
+    return;
+  }
+  backgroundLastFrame = timestamp;
+  const visual = backgroundVisuals;
+  const seconds = timestamp * 0.001;
+  const mode = visualState();
+  const speed = mode === "critical" ? 1.85 : mode === "thinking" ? 1.35 : mode === "streaming" ? 0.9 : 0.22;
+  const palette = {
+    nebula: { id: 0, color: "#174f94", floor: 0x2479a9 },
+    tunnel: { id: 1, color: "#24478f", floor: 0x514bb0 },
+    matrix: { id: 2, color: "#17633e", floor: 0x1c9a63 },
+    solar: { id: 3, color: "#8c3d1b", floor: 0xe87532 },
+  }[state.backgroundScene] || { id: 0, color: "#174f94", floor: 0x2479a9 };
+  visual.shaderMaterial.uniforms.uTime.value = seconds;
+  visual.shaderMaterial.uniforms.uTheme.value = palette.id;
+  if (mode === "thinking") visual.shaderMaterial.uniforms.uTint.value.set("#6037a0");
+  else if (mode === "critical") visual.shaderMaterial.uniforms.uTint.value.set("#963c25");
+  else if (mode === "streaming") visual.shaderMaterial.uniforms.uTint.value.set("#1a689c");
+  else visual.shaderMaterial.uniforms.uTint.value.set(palette.color);
+  visual.floor.material.color.setHex(palette.floor);
+  visual.floor.material.opacity = state.backgroundScene === "matrix" ? 0.5 : 0.32;
+  visual.ribbonGroup.rotation.y = Math.sin(seconds * 0.11) * 0.1;
+  visual.ribbonGroup.rotation.z = Math.sin(seconds * 0.08) * 0.045;
+  visual.tunnelRings.visible = state.backgroundScene === "tunnel";
+  visual.tunnelRings.rotation.z = seconds * 0.04 * speed;
+  visual.solar.visible = state.backgroundScene === "solar";
+  visual.solar.scale.setScalar(1 + Math.sin(seconds * 0.9) * 0.04 + state.pulse * 0.12);
+  for (const layer of visual.starLayers) {
+    const positions = layer.points.geometry.attributes.position;
+    const stride = layer.speed * speed;
+    const activeCount = Math.floor(positions.count * qualityStarFactor());
+    layer.points.geometry.setDrawRange(0, activeCount);
+    for (let i = 0; i < activeCount; i += 1) {
+      let z = positions.getZ(i) + stride;
+      if (z > 18) z = -52;
+      positions.setZ(i, z);
+    }
+    positions.needsUpdate = true;
+    layer.points.rotation.y = Math.sin(seconds * 0.08) * 0.015;
+    if (mode === "thinking" || mode === "critical") layer.points.material.opacity = 0.78;
+    else layer.points.material.opacity = 0.5;
+  }
+  backgroundRenderer.render(backgroundScene, backgroundCamera);
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    backgroundFrame = requestAnimationFrame(drawBackground);
+  }
+}
+
+function setBackgroundVideo(url, ownsUrl) {
+  const video = el("bg-video");
+  if (!video) return;
+  if (state.ownsBackgroundVideoUrl && state.backgroundVideoUrl) URL.revokeObjectURL(state.backgroundVideoUrl);
+  state.backgroundVideoUrl = url;
+  state.ownsBackgroundVideoUrl = ownsUrl;
+  video.pause();
+  video.src = url;
+  video.load();
+  video.classList.add("is-active");
+  const playAttempt = video.play();
+  if (playAttempt?.catch) playAttempt.catch(() => video.classList.remove("is-active"));
+}
+
+function clearBackgroundVideo() {
+  const video = el("bg-video");
+  if (state.ownsBackgroundVideoUrl && state.backgroundVideoUrl) URL.revokeObjectURL(state.backgroundVideoUrl);
+  state.backgroundVideoUrl = "";
+  state.ownsBackgroundVideoUrl = false;
+  if (video) {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    video.classList.remove("is-active");
+  }
+}
+
+function setBackgroundScene(scene) {
+  if (!["nebula", "tunnel", "matrix", "solar"].includes(scene)) return;
+  state.backgroundScene = scene;
+  document.body.dataset.scene = scene;
+  document.querySelectorAll(".scene-choice[data-scene]").forEach((button) => {
+    button.classList.toggle("is-active", button.dataset.scene === scene);
+  });
+  clearBackgroundVideo();
+}
+
+function initCoreVisuals() {
+  state.fxMode = state.engineQuality === "ultra" ? "full" : "lite";
+  syncFxMode();
+  bindTiltCards();
+  const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+  motionPreference.addEventListener?.("change", (event) => {
+    if (event.matches) {
+      cancelAnimationFrame(coreFrame);
+      coreFrame = 0;
+    } else {
+      startCoreLoop();
+    }
+  });
+  window.addEventListener("pointermove", (event) => {
+    state.pointerX = (event.clientX / Math.max(window.innerWidth, 1) - 0.5) * 2;
+    state.pointerY = (event.clientY / Math.max(window.innerHeight, 1) - 0.5) * 2;
+  }, { passive: true });
+  bindCoreDrag();
+  initBackground();
+  void loadBackgroundMotionPreference(motionPreference);
+  void loadThreeCore();
+}
+
+function loadBackgroundMotionPreference(motionPreference) {
+  motionPreference.addEventListener?.("change", (event) => {
+    if (event.matches) {
+      cancelAnimationFrame(backgroundFrame);
+      backgroundFrame = 0;
+      drawBackground(0);
+    } else {
+      startBackgroundLoop();
+    }
+  });
+}
+
+function bindCoreDrag() {
+  const stage = el("coreStage");
+  if (!stage) return;
+  stage.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    state.draggingCore = true;
+    state.dragPointerX = event.clientX;
+    state.dragPointerY = event.clientY;
+    stage.setPointerCapture?.(event.pointerId);
+  });
+  stage.addEventListener("pointermove", (event) => {
+    if (!state.draggingCore) return;
+    state.coreDragY += (event.clientX - state.dragPointerX) * 0.009;
+    state.coreDragX += (event.clientY - state.dragPointerY) * 0.009;
+    state.dragPointerX = event.clientX;
+    state.dragPointerY = event.clientY;
+  });
+  const stopDrag = () => { state.draggingCore = false; };
+  stage.addEventListener("pointerup", stopDrag);
+  stage.addEventListener("pointercancel", stopDrag);
+  stage.addEventListener("lostpointercapture", stopDrag);
+}
+
+async function loadThreeCore() {
+  if (coreLoadStarted || coreRenderer || state.fxMode === "off") return;
+  coreLoadStarted = true;
+  try {
+    const THREE = await getThree();
+    if (state.fxMode === "off") {
+      coreLoadStarted = false;
+      return;
+    }
+    const canvas = el("coreCanvas");
+    const stage = el("coreStage");
+    if (!canvas || !stage) return;
+    coreRenderer = new THREE.WebGLRenderer({
+      canvas,
+      alpha: true,
+      antialias: state.engineQuality === "ultra",
+      powerPreference: "low-power",
+    });
+    coreRenderer.setPixelRatio(qualityPixelRatio());
+    coreRenderer.setClearColor(0x000000, 0);
+    coreScene = new THREE.Scene();
+    coreCamera = new THREE.PerspectiveCamera(38, 1, 0.1, 50);
+    coreCamera.position.z = 5.2;
+
+    const coreGroup = new THREE.Group();
+    const geometry = new THREE.IcosahedronGeometry(1, 2);
+    const originalPositions = geometry.attributes.position.array.slice();
+    const shell = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+      color: 0x62efff,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.86,
+    }));
+    const inner = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.57, 1),
+      new THREE.MeshBasicMaterial({
+        color: 0x3c9aff,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.58,
+      }),
+    );
+    const glow = new THREE.Mesh(
+      new THREE.SphereGeometry(0.48, 24, 16),
+      new THREE.MeshBasicMaterial({
+        color: 0x39cfff,
+        transparent: true,
+        opacity: 0.11,
+      }),
+    );
+    const plasmaMaterial = new THREE.ShaderMaterial({
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: new THREE.Color(0x43dfff) },
+        uPulse: { value: 0 },
+      },
+      vertexShader: `
+        uniform float uTime;
+        uniform float uPulse;
+        varying vec3 vNormal;
+        varying vec3 vPosition;
+        void main() {
+          vNormal = normalize(normalMatrix * normal);
+          vec3 pos = position + normal * (
+            sin(position.x * 11.0 + uTime * 2.2) +
+            cos(position.y * 13.0 - uTime * 1.7)
+          ) * 0.018 * (1.0 + uPulse);
+          vPosition = pos;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uPulse;
+        varying vec3 vNormal;
+        varying vec3 vPosition;
+        void main() {
+          float facing = abs(dot(normalize(vNormal), vec3(0.0, 0.0, 1.0)));
+          float edge = pow(1.0 - facing, 1.8);
+          float wave = 0.5 + 0.5 * sin(vPosition.y * 24.0 + vPosition.x * 9.0);
+          float energy = 0.38 + edge * 1.4 + wave * 0.34 + uPulse * 0.7;
+          gl_FragColor = vec4(uColor * energy, 0.78);
+        }
+      `,
+    });
+    const plasma = new THREE.Mesh(new THREE.IcosahedronGeometry(0.49, 5), plasmaMaterial);
+    coreGroup.add(shell, inner, glow, plasma);
+    coreScene.add(coreGroup);
+
+    const ringGroup = new THREE.Group();
+    const rings = [];
+    for (let index = 0; index < 3; index += 1) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(1.48 + index * 0.12, 0.006 + index * 0.001, 4, 112),
+        new THREE.MeshBasicMaterial({
+          color: index === 1 ? 0x6e8aff : 0x62eaff,
+          transparent: true,
+          opacity: 0.46 - index * 0.07,
+        }),
+      );
+      ring.rotation.set(0.45 + index * 0.68, 0.55 + index * 0.36, index * 0.62);
+      ringGroup.add(ring);
+      rings.push(ring);
+    }
+    coreScene.add(ringGroup);
+    const orbitPositions = new Float32Array(32 * 3);
+    for (let index = 0; index < 32; index += 1) {
+      const angle = (index / 32) * Math.PI * 2;
+      orbitPositions[index * 3] = Math.cos(angle) * 1.5;
+      orbitPositions[index * 3 + 1] = Math.sin(angle) * 1.5;
+      orbitPositions[index * 3 + 2] = Math.sin(angle * 2) * 0.035;
+    }
+    const orbitGeometry = new THREE.BufferGeometry();
+    orbitGeometry.setAttribute("position", new THREE.BufferAttribute(orbitPositions, 3));
+    const dataParticles = new THREE.Points(
+      orbitGeometry,
+      new THREE.PointsMaterial({ color: 0xc3faff, size: 0.045, transparent: true, opacity: 0.95, sizeAttenuation: true }),
+    );
+    ringGroup.add(dataParticles);
+
+    const particleCount = 260;
+    const particlePositions = new Float32Array(particleCount * 3);
+    for (let index = 0; index < particlePositions.length; index += 3) {
+      particlePositions[index] = (Math.random() - 0.5) * 6.4;
+      particlePositions[index + 1] = (Math.random() - 0.5) * 4.2;
+      particlePositions[index + 2] = (Math.random() - 0.5) * 3.5;
+    }
+    const particleGeometry = new THREE.BufferGeometry();
+    particleGeometry.setAttribute("position", new THREE.BufferAttribute(particlePositions, 3));
+    const particles = new THREE.Points(
+      particleGeometry,
+      new THREE.PointsMaterial({
+        color: 0x70dcff,
+        size: state.engineQuality === "lite" ? 0.023 : 0.03,
+        transparent: true,
+        opacity: state.engineQuality === "lite" ? 0.42 : 0.64,
+        sizeAttenuation: true,
+      }),
+    );
+    particles.geometry.setDrawRange(0, state.engineQuality === "lite" ? 70 : state.engineQuality === "balanced" ? 150 : 260);
+    coreScene.add(particles);
+
+    coreVisuals = {
+      THREE,
+      stage,
+      coreGroup,
+      shell,
+      inner,
+      glow,
+      plasma,
+      plasmaMaterial,
+      geometry,
+      originalPositions,
+      rings,
+      ringGroup,
+      dataParticles,
+      particles,
+      targetColor: new THREE.Color(0x62efff),
+      targetInnerColor: new THREE.Color(0x3c9aff),
+      lastState: "",
+    };
+    resizeCore();
+    window.addEventListener("resize", resizeCore, { passive: true });
+    if (typeof ResizeObserver !== "undefined") {
+      coreResizeObserver = new ResizeObserver(resizeCore);
+      coreResizeObserver.observe(stage);
+    }
+    canvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault();
+      cancelAnimationFrame(coreFrame);
+      coreFrame = 0;
+      document.body.classList.remove("three-ready");
+      el("coreStageLabel").textContent = "NEURAL CORE / CSS HOLOGRAM";
+      if (coreResizeObserver) coreResizeObserver.disconnect();
+      if (coreRenderer) coreRenderer.dispose();
+      coreRenderer = null;
+      coreVisuals = null;
+      coreScene = null;
+      coreCamera = null;
+    });
+    document.body.classList.add("three-ready");
+    el("coreStageLabel").textContent = "NEURAL CORE / LIVE";
+    coreLoadStarted = false;
+    startCoreLoop();
+  } catch {
+    coreLoadStarted = false;
+    document.body.classList.remove("three-ready");
+    if (coreResizeObserver) coreResizeObserver.disconnect();
+    if (coreRenderer) coreRenderer.dispose();
+    coreRenderer = null;
+    coreVisuals = null;
+    coreScene = null;
+    coreCamera = null;
+    const label = el("coreStageLabel");
+    if (label) label.textContent = "NEURAL CORE / CSS HOLOGRAM";
+  }
+}
+
+function resizeCore() {
+  if (!coreRenderer || !coreVisuals || !coreCamera) return;
+  const width = Math.max(1, coreVisuals.stage.clientWidth);
+  const height = Math.max(1, coreVisuals.stage.clientHeight);
+  coreRenderer.setPixelRatio(qualityPixelRatio());
+  coreRenderer.setSize(width, height, false);
+  coreCamera.aspect = width / height;
+  coreCamera.updateProjectionMatrix();
+}
+
+function visualState() {
+  if (state.mode === "critical") return "critical";
+  if (state.reasoning) return "thinking";
+  if (state.streaming || state.voicePlaying) return "streaming";
+  return "idle";
+}
+
+function updateCoreState() {
+  const mode = visualState();
+  const shell = document.querySelector(".app-shell");
+  if (!shell) return;
+  document.body.dataset.aiState = mode;
+  shell.classList.remove("state-idle", "state-thinking", "state-streaming", "state-critical");
+  shell.classList.add(`state-${mode}`);
+  const labels = {
+    idle: ["CORE · IDLE", "Neural core standing by", "NEURAL CORE / IDLE"],
+    thinking: ["CORE · REASONING", "Reasoning pathways active", "NEURAL CORE / REASONING"],
+    streaming: ["CORE · STREAMING", "Live response stream active", "NEURAL CORE / STREAMING"],
+    critical: ["CORE · INSTANT", "Critical response mode engaged", "NEURAL CORE / INSTANT"],
+  };
+  const [header, hero, caption] = labels[mode];
+  if (el("coreStatusText")) el("coreStatusText").textContent = header;
+  if (el("coreStateText")) el("coreStateText").textContent = hero;
+  if (el("coreStageLabel")) {
+    el("coreStageLabel").textContent = coreRenderer ? caption.replace("IDLE", "LIVE") : caption;
+  }
+}
+
+function pulseCore(amount = 0.35) {
+  state.pulse = Math.min(1, state.pulse + amount);
+}
+
+function startCoreLoop() {
+  if (!coreRenderer || state.fxMode === "off" || coreFrame ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  coreFrame = requestAnimationFrame(renderCoreFrame);
+}
+
+function renderCoreFrame(timestamp) {
+  coreFrame = 0;
+  if (!coreRenderer || !coreVisuals || state.fxMode === "off") return;
+  const frameLimit = state.engineQuality === "lite" ? 66 : state.engineQuality === "balanced" ? 33 : 0;
+  if (frameLimit && timestamp - lastLiteFrame < frameLimit) {
+    coreFrame = requestAnimationFrame(renderCoreFrame);
+    return;
+  }
+  lastLiteFrame = timestamp;
+  const time = timestamp * 0.001;
+  const mode = visualState();
+  const speed = mode === "critical" ? 1.8 : mode === "thinking" ? 1.0 : mode === "streaming" ? 0.82 : 0.24;
+  const amplitude = mode === "critical" ? 0.095 : mode === "thinking" ? 0.065 : mode === "streaming" ? 0.075 : 0.027;
+  const visuals = coreVisuals;
+  const { THREE } = visuals;
+  const pulse = state.voicePlaying
+    ? 0.32 + (Math.sin(timestamp * 0.022) + 1) * 0.18
+    : state.pulse;
+  const palette = mode === "critical"
+    ? [0xffb64d, 0xff615b]
+    : mode === "thinking"
+      ? [0xc1a0ff, 0x805cff]
+      : mode === "streaming"
+        ? [0x79f5ff, 0x438cff]
+        : [0x62efff, 0x3c83ff];
+  if (visuals.lastState !== mode) {
+    visuals.targetColor.setHex(palette[0]);
+    visuals.targetInnerColor.setHex(palette[1]);
+    visuals.lastState = mode;
+  }
+  visuals.shell.material.color.lerp(visuals.targetColor, 0.075);
+  visuals.inner.material.color.lerp(visuals.targetInnerColor, 0.075);
+  visuals.glow.material.color.lerp(visuals.targetColor, 0.06);
+  visuals.plasmaMaterial.uniforms.uTime.value = time;
+  visuals.plasmaMaterial.uniforms.uColor.value.lerp(visuals.targetColor, 0.08);
+  visuals.plasmaMaterial.uniforms.uPulse.value = pulse;
+
+  visuals.coreGroup.rotation.y += speed * 0.011;
+  visuals.coreGroup.rotation.x += speed * 0.006;
+  visuals.coreGroup.rotation.y += (state.coreDragY + state.pointerX * 0.2 - visuals.coreGroup.rotation.y * 0.025) * 0.025;
+  visuals.coreGroup.rotation.x += (state.coreDragX - state.pointerY * 0.12 - visuals.coreGroup.rotation.x * 0.025) * 0.025;
+  const breath = 1 + Math.sin(time * (mode === "idle" ? 1.4 : 4.2)) * (0.025 + pulse * 0.055);
+  visuals.coreGroup.scale.setScalar(breath);
+  visuals.ringGroup.rotation.y += speed * 0.003;
+  visuals.ringGroup.rotation.x += speed * 0.0018;
+  const ringPulse = 1 + pulse * (mode === "idle" ? 0.05 : 0.2) + (mode === "thinking" ? Math.sin(time * 3) * 0.025 : 0);
+  visuals.ringGroup.scale.setScalar(ringPulse);
+  visuals.rings.forEach((ring, index) => {
+    ring.rotation.z += speed * (0.0015 + index * 0.0007);
+    ring.material.color.lerp(visuals.targetColor, 0.025);
+  });
+  visuals.dataParticles.rotation.z += speed * 0.008;
+  visuals.dataParticles.material.color.lerp(visuals.targetColor, 0.035);
+  visuals.particles.rotation.y += speed * 0.00065;
+  visuals.particles.rotation.x = Math.sin(time * 0.16) * 0.05;
+
+  const position = visuals.geometry.attributes.position;
+  for (let index = 0; index < position.count; index += 1) {
+    const offset = index * 3;
+    const x = visuals.originalPositions[offset];
+    const y = visuals.originalPositions[offset + 1];
+    const z = visuals.originalPositions[offset + 2];
+    const wave = 1 + Math.sin(time * (mode === "idle" ? 1.2 : 4.5) + index * 0.31) * amplitude;
+    position.setXYZ(index, x * wave, y * wave, z * wave);
+  }
+  position.needsUpdate = true;
+  if (mode === "streaming" || mode === "critical") {
+    visuals.glow.material.opacity = 0.09 + Math.sin(time * 15) * 0.025 + pulse * 0.08;
+  } else {
+    visuals.glow.material.opacity = 0.1 + Math.sin(time * 1.8) * 0.025;
+  }
+  state.pulse *= 0.91;
+  coreRenderer.render(coreScene, coreCamera);
+  coreFrame = requestAnimationFrame(renderCoreFrame);
+}
+
+function syncFxMode() {
+  state.fxMode = state.engineQuality === "ultra" ? "full" : "lite";
+  document.body.classList.toggle("fx-full", state.fxMode === "full");
+  document.body.classList.toggle("fx-lite", state.fxMode === "lite");
+  document.body.classList.remove("fx-off");
+  document.body.classList.toggle("engine-ultra", state.engineQuality === "ultra");
+  document.body.classList.toggle("engine-balanced", state.engineQuality === "balanced");
+  document.body.classList.toggle("engine-lite", state.engineQuality === "lite");
+  const button = el("fxModeBtn");
+  if (button) {
+    button.textContent = `3D Engine · ${state.engineQuality[0].toUpperCase()}${state.engineQuality.slice(1)}`;
+    button.setAttribute("aria-label", `3D engine quality is ${state.engineQuality}; activate to change`);
+    button.title = "Cycle 3D engine quality: Ultra, Balanced, Lite";
+  }
+  if (coreRenderer) {
+    resizeCore();
+    coreVisuals?.particles.geometry.setDrawRange(
+      0,
+      state.engineQuality === "lite" ? 70 : state.engineQuality === "balanced" ? 150 : 260,
+    );
+    startCoreLoop();
+  }
+  if (backgroundRenderer) {
+    resizeBackground();
+    startBackgroundLoop();
+  }
+}
+
+function cycleFxMode() {
+  const qualities = ["ultra", "balanced", "lite"];
+  state.engineQuality = qualities[(qualities.indexOf(state.engineQuality) + 1) % qualities.length];
+  state.fxMode = state.engineQuality === "ultra" ? "full" : "lite";
+  try {
+    localStorage.setItem("pcp-3d-engine-quality", state.engineQuality);
+  } catch {
+    // Effects remain usable for this page session when storage is disabled.
+  }
+  syncFxMode();
+  if (!coreRenderer) void loadThreeCore();
+  if (!backgroundRenderer) void loadThreeBackground();
+}
+
+function bindTiltCards() {
+  const selector = ".welcome-card, .chip:not(#toggleArtifactsBtn), .project-manager, .project-doc";
+  document.addEventListener("pointermove", (event) => {
+    if (state.fxMode === "off" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const card = event.target.closest?.(selector);
+    if (!card) return;
+    const rect = card.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / Math.max(rect.width, 1);
+    const y = (event.clientY - rect.top) / Math.max(rect.height, 1);
+    const intensity = state.fxMode === "lite" ? 2 : 4;
+    card.style.setProperty("--sheen-x", `${Math.round(x * 100)}%`);
+    card.style.setProperty("--sheen-y", `${Math.round(y * 100)}%`);
+    card.style.transform = `perspective(900px) rotateX(${(0.5 - y) * intensity}deg) rotateY(${(x - 0.5) * intensity}deg) translateZ(2px)`;
+  }, { passive: true });
+  document.addEventListener("pointerout", (event) => {
+    const card = event.target.closest?.(selector);
+    if (card && !card.contains(event.relatedTarget)) card.style.transform = "";
+  }, { passive: true });
+}
+
 async function init() {
   el("sessionLabel").textContent = `Session: ${state.sessionId}`;
   await Promise.all([loadHealthAndModels(), loadLanguages(), loadTools(), loadProjects()]);
   bindEvents();
+  initCoreVisuals();
+  updateCoreState();
 }
 
 async function loadHealthAndModels() {
@@ -86,6 +871,54 @@ function bindEvents() {
   el("responseModeSelect").addEventListener("change", (event) => {
     state.mode = event.target.value;
     el("responseModeHint").textContent = modeDescriptions[state.mode];
+    updateCoreState();
+    const shell = document.querySelector(".app-shell");
+    shell.classList.remove("mode-changing");
+    requestAnimationFrame(() => shell.classList.add("mode-changing"));
+    window.setTimeout(() => shell.classList.remove("mode-changing"), 350);
+  });
+  el("fxModeBtn").addEventListener("click", cycleFxMode);
+  el("sceneMenuBtn").addEventListener("click", () => {
+    const menu = el("sceneMenu");
+    const open = menu.classList.contains("hidden");
+    menu.classList.toggle("hidden", !open);
+    el("sceneMenuBtn").setAttribute("aria-expanded", String(open));
+  });
+  document.querySelectorAll(".scene-choice[data-scene]").forEach((button) => {
+    button.addEventListener("click", () => {
+      setBackgroundScene(button.dataset.scene);
+      el("sceneMenu").classList.add("hidden");
+      el("sceneMenuBtn").setAttribute("aria-expanded", "false");
+    });
+  });
+  el("chooseBgVideoBtn").addEventListener("click", () => el("bgVideoInput").click());
+  el("bgVideoInput").addEventListener("change", (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!/\.(mp4|webm)$/i.test(file.name)) {
+      event.target.value = "";
+      return;
+    }
+    setBackgroundVideo(URL.createObjectURL(file), true);
+    el("sceneMenu").classList.add("hidden");
+    el("sceneMenuBtn").setAttribute("aria-expanded", "false");
+    event.target.value = "";
+  });
+  el("clearBgVideoBtn").addEventListener("click", () => {
+    setBackgroundScene(state.backgroundScene);
+    el("sceneMenu").classList.add("hidden");
+    el("sceneMenuBtn").setAttribute("aria-expanded", "false");
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (event.target.closest?.("#sceneMenu, #sceneMenuBtn")) return;
+    el("sceneMenu").classList.add("hidden");
+    el("sceneMenuBtn").setAttribute("aria-expanded", "false");
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      el("sceneMenu").classList.add("hidden");
+      el("sceneMenuBtn").setAttribute("aria-expanded", "false");
+    }
   });
   el("projectSelect").addEventListener("change", selectProject);
   el("createProjectBtn").addEventListener("click", createProject);
@@ -120,7 +953,7 @@ function bindEvents() {
     }
   });
 
-  document.querySelectorAll(".chip").forEach((btn) => {
+  document.querySelectorAll(".chip[data-prompt]").forEach((btn) => {
     btn.addEventListener("click", () => {
       el("promptInput").value = btn.dataset.prompt;
       sendMessage();
@@ -209,6 +1042,9 @@ async function sendMessage() {
   };
   state.attachments = [];
   renderAttachments();
+  state.streaming = true;
+  state.reasoning = payload.extended_thinking || payload.multi_agent;
+  updateCoreState();
 
   try {
     if (text.startsWith("/")) {
@@ -226,10 +1062,14 @@ async function sendMessage() {
       if (event.event === "status") {
         pending.bubble.textContent = `${modeLabels[state.mode]} · ${event.stage}`;
       } else if (event.event === "plan") {
+        state.reasoning = true;
+        updateCoreState();
         state.tasks = event.tasks || [];
         renderTaskChecklist(pending.checklist, state.tasks);
         renderArtifactTasks(state.tasks);
       } else if (event.event === "task_update") {
+        state.reasoning = true;
+        updateCoreState();
         const index = state.tasks.findIndex((task) => task.step_id === event.task?.step_id);
         if (index >= 0) state.tasks[index] = event.task;
         else if (event.task) state.tasks.push(event.task);
@@ -246,6 +1086,8 @@ async function sendMessage() {
       } else if (event.event === "artifact") {
         renderArtifactEvent(event);
       } else if (event.event === "delta") {
+        pulseCore(0.18);
+        if (!state.reasoning) updateCoreState();
         if (!pending.started) {
           pending.started = true;
           pending.bubble.textContent = "";
@@ -269,6 +1111,10 @@ async function sendMessage() {
     }
   } catch (err) {
     pending.bubble.textContent = "Request error: " + err.message;
+  } finally {
+    state.streaming = false;
+    state.reasoning = false;
+    updateCoreState();
   }
 }
 
@@ -518,12 +1364,21 @@ async function consumeSSE(response, onEvent) {
 
 function setArtifactsOpen(open) {
   const drawer = el("artifactsDrawer");
-  drawer.classList.toggle("hidden", !open);
-  document.querySelector(".app-shell").classList.toggle("artifacts-open", open);
+  const shell = document.querySelector(".app-shell");
+  window.clearTimeout(drawerCloseTimer);
   if (open) {
+    drawer.classList.remove("hidden");
+    shell.classList.add("artifacts-open");
+    requestAnimationFrame(() => drawer.classList.add("is-open"));
     loadWorkspaceFiles();
     loadWorkspaceRules();
     loadProjectMemories();
+  } else {
+    drawer.classList.remove("is-open");
+    drawerCloseTimer = window.setTimeout(() => {
+      drawer.classList.add("hidden");
+      shell.classList.remove("artifacts-open");
+    }, 370);
   }
 }
 
@@ -1091,7 +1946,26 @@ function appendAssistantResponse(resp) {
     });
     if (r.ok) {
       const d = await r.json();
-      new Audio(d.url).play();
+      const audio = new Audio(d.url);
+      audio.addEventListener("play", () => {
+        state.voicePlaying = true;
+        pulseCore(0.75);
+        updateCoreState();
+      });
+      audio.addEventListener("ended", () => {
+        state.voicePlaying = false;
+        updateCoreState();
+      });
+      audio.addEventListener("error", () => {
+        state.voicePlaying = false;
+        updateCoreState();
+      });
+      try {
+        await audio.play();
+      } catch {
+        state.voicePlaying = false;
+        updateCoreState();
+      }
     }
   });
 }

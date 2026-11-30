@@ -22,3 +22,11 @@ __pycache__/
 data/
 uploads/
 outputs/
+
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+data/
+uploads/
+outputs/
