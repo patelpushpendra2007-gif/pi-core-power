@@ -1,0 +1,62 @@
+# Pi Core Power 6.1 (PCP 6.1) — Runtime System Settings
+
+system:
+  name: "Pi Core Power 6.1"
+  short_name: "PCP 6.1"
+  version: "6.1.0"
+  default_language: "en"
+  data_dir: "data"
+  outputs_dir: "outputs"
+  uploads_dir: "uploads"
+  plugins_dir: "plugins"
+
+memory:
+  sqlite_path: "data/pcp_state.db"
+  chroma_dir: "data/chroma_db"
+  chroma_collection: "pcp_long_term_memory"
+  short_term_max_turns: 20
+  short_term_token_budget: 6000
+  long_term_top_k: 5
+  require_permission_for_long_term: true
+
+verification:
+  enabled: true
+  auto_web_crosscheck_for_research: true
+  max_search_queries_per_check: 3
+  max_sources_to_read: 3
+  high_confidence_threshold: 0.80
+  medium_confidence_threshold: 0.50
+  enable_self_critique: true
+  max_critique_revisions: 1
+
+multi_agent:
+  enabled: true
+  max_revisions: 2
+  max_steps: 6
+
+sandbox:
+  timeout_seconds: 15
+  max_output_chars: 12000
+  allow_network: false
+
+web:
+  search_max_results: 5
+  page_read_timeout_seconds: 12
+  page_read_max_chars: 10000
+
+voice:
+  default_tts_backend: "edge"    # edge | openai | pyttsx3
+  default_stt_backend: "auto"    # auto | openai | gemini
+  default_voices:
+    en: "en-IN-NeerjaNeural"
+    hi: "hi-IN-SwaraNeural"
+    hinglish: "hi-IN-SwaraNeural"
+    es: "es-ES-ElviraNeural"
+    fr: "fr-FR-DeniseNeural"
+    de: "de-DE-KatjaNeural"
+    ja: "ja-JP-NanamiNeural"
+    ar: "ar-SA-ZariyahNeural"
+
+safety:
+  enabled: true
+  strict_sandbox_ast: true

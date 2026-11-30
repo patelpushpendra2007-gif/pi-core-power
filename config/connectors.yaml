@@ -1,0 +1,33 @@
+# Pi Core Power 6.1 (PCP 6.1) — API Connectors Configuration
+# Built-in connectors (weather, maps, news, fx, wikipedia) work without API keys.
+# Add custom REST connectors below as needed.
+
+builtin:
+  weather:
+    provider: "open-meteo"
+    geocoding_url: "https://geocoding-api.open-meteo.com/v1/search"
+    forecast_url: "https://api.open-meteo.com/v1/forecast"
+  maps:
+    provider: "nominatim"
+    search_url: "https://nominatim.openstreetmap.org/search"
+    reverse_url: "https://nominatim.openstreetmap.org/reverse"
+    user_agent: "PiCorePower/6.1 (local-assistant)"
+  news:
+    default_feeds:
+      world: "https://feeds.bbci.co.uk/news/world/rss.xml"
+      tech: "https://hnrss.org/frontpage"
+      india: "https://feeds.feedburner.com/ndtvnews-top-stories"
+      science: "https://www.sciencedaily.com/rss/all.xml"
+  fx:
+    provider: "frankfurter"
+    base_url: "https://api.frankfurter.app/latest"
+  wikipedia:
+    summary_url: "https://en.wikipedia.org/api/rest_v1/page/summary"
+
+custom_connectors: {}
+  # Example:
+  # github_status:
+  #   base_url: "https://www.githubstatus.com/api/v2/summary.json"
+  #   method: "GET"
+  #   auth_header_env: null
+  #   description: "Fetch GitHub service status"

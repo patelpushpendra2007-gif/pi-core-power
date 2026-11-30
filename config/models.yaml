@@ -1,0 +1,80 @@
+# Pi Core Power 6.1 (PCP 6.1) — Easy Model-Switching Configuration
+# Switch providers/models here or at runtime via CLI (`/model switch <provider> <model>`) or Web UI.
+
+active:
+  provider: gemini
+  model: gemini-3.0-flash
+
+fallback_order:
+  - gemini
+  - openai
+  - claude
+  - local
+
+providers:
+  gemini:
+    enabled: true
+    api_key_env: GEMINI_API_KEY
+    default_model: gemini-3.0-flash
+    vision_model: gemini-3.0-flash
+    image_gen_model: imagen-3.0-generate-002
+    available_models:
+      - gemini-3.0-flash
+      - gemini-3.0-pro
+      - gemini-3.1-flash-lite
+      - gemini-2.0-flash
+    temperature: 0.2
+    max_tokens: 4096
+    timeout_seconds: 60
+
+  claude:
+    enabled: true
+    api_key_env: ANTHROPIC_API_KEY
+    default_model: claude-sonnet-4-5
+    vision_model: claude-sonnet-4-5
+    available_models:
+      - claude-sonnet-4-5
+      - claude-opus-4-1
+      - claude-haiku-3-5
+    temperature: 0.2
+    max_tokens: 4096
+    timeout_seconds: 60
+
+  openai:
+    enabled: true
+    api_key_env: OPENAI_API_KEY
+    default_model: gpt-4.1
+    vision_model: gpt-4.1
+    image_gen_model: gpt-image-1
+    stt_model: whisper-1
+    tts_model: tts-1
+    available_models:
+      - gpt-4.1
+      - gpt-4.1-mini
+      - o4-mini
+    temperature: 0.2
+    max_tokens: 4096
+    timeout_seconds: 60
+
+  local:
+    enabled: true
+    base_url_env: LOCAL_LLM_BASE_URL
+    default_base_url: http://localhost:11434/v1
+    api_key_env: LOCAL_LLM_API_KEY
+    default_model: llama3.2
+    available_models:
+      - llama3.2
+      - qwen2.5:14b
+      - mistral
+    temperature: 0.2
+    max_tokens: 4096
+    timeout_seconds: 90
+
+# Optional per-role overrides (format: "provider:model" or null to inherit `active`)
+role_overrides:
+  router: null
+  planner: null
+  researcher: null
+  coder: null
+  critic: null
+  verifier: null

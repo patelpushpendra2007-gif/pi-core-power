@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pi-core-power"
+version = "6.1.0"
+description = "Pi Core Power 6.1 (PCP 6.1) - Accuracy-first, multilingual, multi-agent, plugin-extensible AI assistant"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "pydantic>=2.7.0",
+    "pyyaml>=6.0.1",
+    "python-dotenv>=1.0.1",
+    "httpx>=0.27.0",
+    "google-genai>=1.0.0",
+    "anthropic>=0.40.0",
+    "mcp>=1.9,<2",
+    "openai>=1.50.0",
+    "chromadb>=0.5.5",
+    "ddgs>=7.0.0",
+    "beautifulsoup4>=4.12.3",
+    "sympy>=1.13.0",
+    "pypdf>=5.0.0",
+    "fpdf2>=2.8.0",
+    "python-docx>=1.1.2",
+    "openpyxl>=3.1.5",
+    "pillow>=10.4.0",
+    "edge-tts>=6.1.12",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "python-multipart>=0.0.9",
+    "rich>=13.7.1",
+    "typer>=0.12.3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+]
+
+[project.scripts]
+pcp = "pcp.cli.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["pcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

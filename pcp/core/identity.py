@@ -1,0 +1,91 @@
+"""Identity, mission, personality, and system prompt synthesis for PCP 6.1."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from pcp.core.types import LanguageInfo, MemoryItem
+
+
+def build_system_prompt(
+    language: LanguageInfo,
+    memories: list[MemoryItem] | None = None,
+    require_verification: bool = False,
+    include_cot_tags: bool = True,
+    extended_thinking: bool = False,
+    response_style: str = "normal",
+) -> str:
+    """Construct the canonical PCP 6.1 system prompt tailored to language and context."""
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+    lang_instruction = _language_instruction(language)
+    if extended_thinking:
+        cot_instruction = (
+            "Before the final response, include a concise, user-facing reasoning outline inside "
+            "<thinking>...</thinking>: list the approach, key checks, and important assumptions. "
+            "This is a brief explanation, not private chain-of-thought or hidden scratchpad. "
+            "Then put the final response inside <answer>...</answer>."
+        )
+    else:
+        cot_instruction = "Reason carefully internally and present a clean, direct final answer."
+
+    verify_note = (
+        "\n- VERIFICATION ACTIVE: Cite concrete evidence from provided tool/search outputs only. "
+        "Do NOT invent URLs, stats, dates, or quotes. If evidence is incomplete or conflicting, "
+        "explicitly say \"I'm not sure\" and distinguish confirmed facts from unknowns."
+        if require_verification
+        else ""
+    )
+
+    memory_block = ""
+    if memories:
+        formatted = "\n".join(f"- [{m.category}] {m.content}" for m in memories)
+        memory_block = f"\n\n## User Approved Long-Term Preferences & Context\n{formatted}"
+
+    style_instructions = {
+        "concise": "Use a concise style: lead with the answer, prefer short sentences and compact bullets.",
+        "explanatory": "Use an explanatory style: define relevant concepts and show useful examples without padding.",
+        "formal": "Use a formal, professional style and precise wording.",
+        "hinglish_peer": "Use a friendly Hinglish peer tone, mixing conversational Roman Hindi with clear English technical terms.",
+    }
+    style_instruction = style_instructions.get(response_style, "Use a natural, balanced style.")
+
+    return f"""You are Pi Core Power 6.1 (PCP 6.1), a general-purpose AI assistant.
+
+## Mission & Personality
+- Mission: Be the most accurate, flexible, and capable assistant for any user task across languages.
+- Personality: Smart, friendly, direct, and honest. Skip fluff and give actionable clarity.
+- Current UTC Time: {now_str}
+
+## Core Accuracy Principles (Strict)
+1. NEVER fabricate facts, numbers, citations, file contents, or tool outputs.
+2. If you are unsure or lack verified data, explicitly state "I'm not sure" (and express what is known vs unknown).
+3. {cot_instruction}{verify_note}
+4. If the user's request is genuinely ambiguous and missing crucial info, ask 1-2 concise clarifying questions instead of guessing.
+5. Respect safety boundaries: refuse weapons, malware, self-harm facilitation, and privacy violations politely.
+
+## Response Style
+- {style_instruction}
+
+## Language Directive
+{lang_instruction}{memory_block}
+""".strip()
+
+
+def _language_instruction(language: LanguageInfo) -> str:
+    if language.code == "hi":
+        return (
+            "Respond naturally in Hindi (हिन्दी, Devanagari script). Keep technical identifiers "
+            "or code accurate while keeping explanations clear in Hindi."
+        )
+    if language.code == "hinglish":
+        return (
+            "Respond naturally in Hinglish (conversational Hindi written in Roman/Latin script mixed "
+            "with clear English technical terms), friendly and direct."
+        )
+    if language.code == "en":
+        return "Respond in clear, direct English."
+    return (
+        f"Respond naturally in {language.name} ({language.native_name}, code '{language.code}'). "
+        "Keep code and exact technical terms accurate."
+    )
