@@ -1,14 +1,25 @@
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "pi-core-power"
 version = "6.1.0"
 description = "Pi Core Power 6.1 (PCP 6.1) - Accuracy-first, multilingual, multi-agent, plugin-extensible AI assistant"
-readme = "README.md"
 requires-python = ">=3.11,<3.14"
 dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "google-genai>=1.0.0",
+    "pydantic>=2.0.0",
+    "python-dotenv>=1.0.0",
+    "httpx>=0.27.0",
+    "pyyaml>=6.0",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+full = [
     "pydantic>=2.7.0",
     "pyyaml>=6.0.1",
     "python-dotenv>=1.0.1",
@@ -34,19 +45,5 @@ dependencies = [
     "typer>=0.12.3",
 ]
 
-[project.optional-dependencies]
-dev = [
-    "pytest>=8.3.0",
-    "pytest-asyncio>=0.24.0",
-]
-
-[project.scripts]
-pcp = "pcp.cli.app:main"
-
-[tool.hatch.build.targets.wheel]
-packages = ["pcp"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "function"
+[tool.setuptools.packages.find]
+include = ["pcp*"]
