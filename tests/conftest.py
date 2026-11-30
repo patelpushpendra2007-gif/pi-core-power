@@ -41,8 +41,15 @@ class FakeLLMProvider(LLMProvider):
         temperature: float | None = None,
         max_tokens: int | None = None,
         model: str | None = None,
+        extended_thinking: bool = False,
     ) -> LLMResponse:
-        self.calls.append({"type": "text", "messages": messages, "system_prompt": system_prompt, "model": model})
+        self.calls.append({
+            "type": "text",
+            "messages": messages,
+            "system_prompt": system_prompt,
+            "model": model,
+            "extended_thinking": extended_thinking,
+        })
         if self.should_fail:
             raise RuntimeError(f"{self.provider_name} simulated failure")
         raw = (

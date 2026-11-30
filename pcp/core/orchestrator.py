@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import re
 import time
@@ -88,6 +89,38 @@ class PCPOrchestrator:
             return ""
         return str(self.workspace.read_file("PCP_RULES.md", max_chars=20_000)["content"])
 
+    async def compact_session(
+        self,
+        session_id: str,
+        user_id: str = "default",
+        language: str = "en",
+    ) -> dict[str, str]:
+        messages = self.memory.short_term.get_recent_messages(
+            session_id,
+            max_turns=100,
+            token_budget=40_000,
+        )
+        if not messages:
+            raise ValueError("There is no conversation history to compact.")
+        transcript = "\n".join(f"{message.role}: {message.content}" for message in messages)
+        if self.brain.has_configured_provider():
+            response = await self.brain.generate(
+                messages=[{"role": "user", "content": transcript}],
+                system_prompt=(
+                    "Compress this conversation into a concise durable context block. Preserve user goals, "
+                    "decisions, constraints, unresolved tasks, and important facts. Omit small talk and "
+                    "do not invent details. Return only the summary."
+                ),
+                max_tokens=1200,
+            )
+            summary = response.content.strip()
+        else:
+            summary = transcript[-4800:]
+        if not summary:
+            raise RuntimeError("The conversation summary was empty; history was not compacted.")
+        self.memory.short_term.compact_session(session_id, user_id, summary, language)
+        return {"session_id": session_id, "summary": summary}
+
     async def handle_message(
         self,
         text: str,
@@ -131,29 +164,11 @@ class PCPOrchestrator:
         if compact_summary:
             workspace_rules += f"\n\nCompact Conversation Context:\n{compact_summary}"
         project_sources: list[SourceCitation] = []
+        project: dict[str, Any] | None = None
         if project_id:
             project = self.projects.get_project(project_id)
             if project["instructions"]:
                 workspace_rules += f"\n\nProject Instructions ({project['name']}):\n{project['instructions']}"
-            project_chunks = await asyncio.to_thread(
-                self.projects.retrieve,
-                project_id,
-                (text or "").strip() or "project context",
-                5,
-            )
-            if project_chunks:
-                workspace_rules += "\n\nRelevant Project Knowledge:\n" + "\n\n".join(
-                    f"[{chunk['name']}]\n{chunk['content']}" for chunk in project_chunks
-                )
-                project_sources = [
-                    SourceCitation(
-                        title=f"{project['name']} · {chunk['name']}",
-                        url=f"project://{project_id}/{chunk['name']}",
-                        snippet=chunk["content"][:500],
-                        domain="project",
-                    )
-                    for chunk in project_chunks
-                ]
 
         # 0. Transcribe audio attachments if user sent voice without typed text
         user_text = (text or "").strip()
@@ -171,6 +186,22 @@ class PCPOrchestrator:
                         latency_ms=_elapsed_ms(start_time),
                         ttft_ms=_elapsed_ms(start_time),
                     )
+
+        if project_id and project is not None:
+            project_chunks = await asyncio.to_thread(self.projects.retrieve, project_id, user_text, 5)
+            if project_chunks:
+                workspace_rules += "\n\nRelevant Project Knowledge:\n" + "\n\n".join(
+                    f"[{chunk['name']}]\n{chunk['content']}" for chunk in project_chunks
+                )
+                project_sources = [
+                    SourceCitation(
+                        title=f"{project['name']} · {chunk['name']}",
+                        url=f"project://{project_id}/{chunk['name']}",
+                        snippet=chunk["content"][:500],
+                        domain="project",
+                    )
+                    for chunk in project_chunks
+                ]
 
         # 1. Detect Language (Hindi / Hinglish / English + 25+ languages)
         session_lang = preferred_language or self.memory.short_term.get_session_language(session_id)

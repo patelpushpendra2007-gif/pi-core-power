@@ -10,14 +10,13 @@ import os
 import re
 from contextlib import AsyncExitStack
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.sse import sse_client
 from mcp.client.stdio import stdio_client
-from mcp.client.streamable_http import streamablehttp_client
+from mcp.client.streamable_http import streamable_http_client
 
 from pcp.config.loader import PCPConfig
 from pcp.tools.base import BaseTool, ToolResult
@@ -126,7 +125,7 @@ class MCPClientManager:
                 raise ValueError("HTTP MCP servers require an http:// or https:// URL.")
             headers = _resolve_env(definition.get("headers", {}))
             read_stream, write_stream, _ = await self._exit_stack.enter_async_context(
-                streamablehttp_client(url, headers=headers)
+                streamable_http_client(url, headers=headers)
             )
         elif transport == "sse":
             url = str(definition.get("url", "")).strip()

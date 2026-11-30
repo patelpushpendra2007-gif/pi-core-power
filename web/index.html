@@ -38,6 +38,14 @@
           <option value="deep">Deep Pro</option>
         </select>
         <div id="responseModeHint" class="status-pill">Smart routing, parallel tools, and quick verification.</div>
+        <label for="responseStyleSelect">Writing Style</label>
+        <select id="responseStyleSelect">
+          <option value="normal">Normal</option>
+          <option value="concise">Concise</option>
+          <option value="explanatory">Explanatory</option>
+          <option value="formal">Formal</option>
+          <option value="hinglish_peer">Hinglish Peer</option>
+        </select>
         <label class="toggle-row">
           <input type="checkbox" id="multiAgentToggle" />
           <span>Multi-Agent Mode (Planner · Researcher · Coder · Critic)</span>
@@ -46,6 +54,20 @@
           <input type="checkbox" id="forceVerifyToggle" />
           <span>Force Web Cross-Check Verification</span>
         </label>
+      </section>
+
+      <section class="control-group project-manager">
+        <label for="projectSelect">Project</label>
+        <select id="projectSelect"><option value="">No project</option></select>
+        <div class="inline-controls">
+          <input id="projectNameInput" placeholder="New project name" />
+          <button id="createProjectBtn" class="btn-secondary">Create</button>
+        </div>
+        <textarea id="projectInstructions" class="compact-input" placeholder="Project instructions"></textarea>
+        <button id="saveProjectInstructionsBtn" class="btn-ghost">Save Instructions</button>
+        <input type="file" id="projectFileInput" hidden accept=".pdf,.docx,.txt,.md,.csv,.py,.js,.jsx,.ts,.tsx,.html,.css,.json,.yaml,.yml,.java,.go,.rs,.cs,.cpp,.h,.sql,.sh,.toml,.xml" />
+        <button id="uploadProjectFileBtn" class="btn-ghost">Add Knowledge File</button>
+        <div id="projectDocuments" class="workspace-files"></div>
       </section>
 
       <section class="sidebar-actions">
@@ -92,6 +114,10 @@
         <button id="attachBtn" class="icon-btn" title="Attach PDF, DOCX, XLSX, CSV, Image, or Audio">📎</button>
         <button id="micBtn" class="icon-btn" title="Voice Input (Browser Speech-to-Text)">🎤</button>
         <textarea id="promptInput" rows="1" placeholder="Ask PCP 6.1 anything (Hindi, Hinglish, English...) — Shift+Enter for newline"></textarea>
+        <label class="thinking-toggle" title="Use native provider thinking or a concise structured reasoning outline">
+          <input type="checkbox" id="extendedThinkingToggle" />
+          <span>Extended Thinking</span>
+        </label>
         <button id="sendBtn" class="btn-primary">Send</button>
       </footer>
     </main>
@@ -146,10 +172,13 @@
       <section class="artifact-section">
         <h3>Generated Code</h3>
         <div class="inline-controls">
+          <label for="artifactVersionSelect">Version</label>
+          <select id="artifactVersionSelect" aria-label="Artifact version"></select>
           <button id="copyArtifactBtn" class="btn-secondary">Copy</button>
           <button id="downloadArtifactBtn" class="btn-secondary">Download</button>
         </div>
         <pre class="artifact-code"><code id="artifactCode"></code></pre>
+        <div id="artifactVersionDiff"></div>
         <h3>Live Preview (sandboxed)</h3>
         <iframe id="artifactPreview" title="Sandboxed generated-code preview" sandbox="allow-scripts"></iframe>
         <h3>Diffs</h3>

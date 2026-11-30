@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import hashlib
-import json
 import re
 from pathlib import Path
 from typing import Any
@@ -12,7 +12,6 @@ from uuid import uuid4
 
 from pcp.brain.manager import BrainManager
 from pcp.config.loader import PCPConfig
-from pcp.core.types import SourceCitation
 from pcp.workspace.commands import CommandExecutor
 from pcp.workspace.service import WorkspaceService
 
@@ -163,7 +162,7 @@ class CodeWorkflowService:
                 "new_text": new_text,
                 "digest": hashlib.sha256(current.encode("utf-8")).hexdigest(),
                 "diff": "".join(
-                    __import__("difflib").unified_diff(
+                    difflib.unified_diff(
                         current.splitlines(keepends=True),
                         proposed.splitlines(keepends=True),
                         fromfile=f"a/{path}",

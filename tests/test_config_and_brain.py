@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from pcp.brain.base import BrainNotConfiguredError, extract_thinking_and_answer
+from pcp.brain.claude_provider import ClaudeProvider
 from pcp.brain.gemini_provider import GeminiProvider
 from pcp.brain.manager import BrainManager
 from pcp.config.loader import ProviderConfig, load_config
@@ -302,3 +303,34 @@ def test_extract_thinking_and_answer_cleanly() -> None:
     thinking, answer = extract_thinking_and_answer(raw)
     assert "Step 1: 2+2=4" in thinking
     assert answer == "The answer is 4."
+
+
+async def test_claude_extended_thinking_uses_native_mode_without_exposing_private_blocks(monkeypatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    provider = ClaudeProvider(ProviderConfig(api_key_env="ANTHROPIC_API_KEY", default_model="claude-sonnet-4-5"))
+    create = AsyncMock(
+        return_value=SimpleNamespace(
+            content=[
+                SimpleNamespace(type="thinking", thinking="private provider reasoning"),
+                SimpleNamespace(
+                    type="text",
+                    text="<thinking>1. Check the request.\\n2. Verify the result.</thinking>"
+                    "<answer>Verified answer.</answer>",
+                ),
+            ],
+            usage=SimpleNamespace(input_tokens=12, output_tokens=8),
+        )
+    )
+    provider._client = SimpleNamespace(messages=SimpleNamespace(create=create))
+
+    response = await provider.generate(
+        [{"role": "user", "content": "Answer carefully."}],
+        system_prompt="Use a concise reasoning outline.",
+        extended_thinking=True,
+    )
+
+    assert response.content == "Verified answer."
+    assert response.thinking.startswith("1. Check")
+    assert "private provider reasoning" not in response.thinking
+    assert create.await_args.kwargs["thinking"] == {"type": "adaptive", "display": "omitted"}
+    assert "temperature" not in create.await_args.kwargs

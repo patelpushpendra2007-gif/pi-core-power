@@ -91,6 +91,68 @@ def test_workspace_api_editor_rules_memory_and_terminal_approval(orchestrator: P
     assert rejected.json()["status"] == "rejected"
 
 
+def test_project_knowledge_thinking_style_and_compaction_api(orchestrator: PCPOrchestrator) -> None:
+    client = TestClient(create_app(orchestrator))
+    missing_project = client.post(
+        "/api/chat/stream",
+        json={"message": "Test", "project_id": "missing-project"},
+    )
+    assert missing_project.status_code == 404
+
+    project_response = client.post(
+        "/api/projects",
+        json={"name": "Research", "instructions": "Cite project documents."},
+    )
+    assert project_response.status_code == 200
+    project = project_response.json()["project"]
+    uploaded = client.post(
+        f"/api/projects/{project['id']}/files",
+        files={"file": ("policy.md", b"All production API keys are stored in the secrets vault.", "text/markdown")},
+    )
+    assert uploaded.status_code == 200
+
+    provider = FakeLLMProvider(
+        "gemini",
+        configured=True,
+        text_responder=lambda _messages, _system: (
+            "<thinking>1. Retrieve the project policy.\\n2. Summarize the key detail.</thinking>"
+            "<answer>Production API keys are stored in the secrets vault.</answer>"
+        ),
+    )
+    orchestrator.brain.register_provider("gemini", provider)
+    response = client.post(
+        "/api/chat",
+        json={
+            "message": "Where are production API keys stored?",
+            "session_id": "project-research",
+            "project_id": project["id"],
+            "mode": "critical",
+            "extended_thinking": True,
+            "response_style": "concise",
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["internal_thinking"].startswith("1. Retrieve")
+    assert body["thinking_seconds"] >= 0
+    assert any(source["url"].startswith(f"project://{project['id']}/") for source in body["sources"])
+    assert provider.calls[-1]["extended_thinking"] is True
+    assert "Relevant Project Knowledge" in provider.calls[-1]["system_prompt"]
+    assert "concise style" in provider.calls[-1]["system_prompt"]
+
+    compact = client.post(
+        "/api/code/compact",
+        json={"session_id": "project-research", "user_id": "default", "language": "en"},
+    )
+    assert compact.status_code == 200
+    assert compact.json()["summary"]
+    assert orchestrator.memory.short_term.get_summary("project-research") == compact.json()["summary"]
+
+    initialized = client.post("/api/code/init")
+    assert initialized.status_code == 200
+    assert initialized.json()["path"] == "PCP.md"
+
+
 def test_api_chat_math_safety_and_memory_consent_flow(orchestrator: PCPOrchestrator) -> None:
     app = create_app(orchestrator)
     client = TestClient(app)

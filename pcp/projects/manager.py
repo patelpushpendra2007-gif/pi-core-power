@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import re
+import shutil
 import threading
 from pathlib import Path, PureWindowsPath
 from typing import Any
@@ -50,6 +51,8 @@ class ProjectManager:
         clean_name = name.strip()
         if not clean_name or len(clean_name) > 100:
             raise ValueError("Project names must contain 1 to 100 characters.")
+        if len(instructions) > 20_000:
+            raise ValueError("Project instructions are limited to 20,000 characters.")
         with self._lock:
             if any(p["name"].casefold() == clean_name.casefold() for p in self._projects.values()):
                 raise ValueError("A project with that name already exists.")
@@ -64,13 +67,16 @@ class ProjectManager:
             }
             self._projects[project_id] = project
             (self.project_dir / project_id / "documents").mkdir(parents=True, exist_ok=True)
+            self._get_collection(project)
             self._save_metadata()
             return self._public_project(project)
 
     def update_instructions(self, project_id: str, instructions: str) -> dict[str, Any]:
+        if len(instructions) > 20_000:
+            raise ValueError("Project instructions are limited to 20,000 characters.")
         with self._lock:
             project = self._get(project_id)
-            project["instructions"] = instructions.strip()[:20_000]
+            project["instructions"] = instructions.strip()
             self._save_metadata()
             return self._public_project(project)
 
@@ -89,13 +95,20 @@ class ProjectManager:
             project = self._get(project_id)
             document_id = uuid4().hex
             target = self.project_dir / project_id / "documents" / f"{document_id}_{safe_name}"
-            target.write_bytes(content)
             chunks = _split_chunks(text)
             collection = self._get_collection(project)
             previous = collection.get(where={"source_name": safe_name})
             previous_ids = previous.get("ids") or []
             if previous_ids:
                 collection.delete(ids=previous_ids)
+            for old_document in project["documents"]:
+                if old_document["name"] == safe_name:
+                    old_file = self.project_dir / project_id / "documents" / (
+                        f"{old_document['id']}_{safe_name}"
+                    )
+                    if old_file.exists():
+                        old_file.unlink()
+            target.write_bytes(content)
             ids = [f"{document_id}_{index}" for index in range(len(chunks))]
             collection.upsert(
                 ids=ids,
@@ -149,9 +162,12 @@ class ProjectManager:
         with self._lock:
             project = self._get(project_id)
             client = chromadb.PersistentClient(path=str(self.chroma_dir))
-            client.delete_collection(project["collection"])
+            collection_names = {getattr(item, "name", item) for item in client.list_collections()}
+            if project["collection"] in collection_names:
+                client.delete_collection(project["collection"])
             self._collections.pop(project_id, None)
             del self._projects[project_id]
+            shutil.rmtree(self.project_dir / project_id, ignore_errors=False)
             self._save_metadata()
 
     def _get(self, project_id: str) -> dict[str, Any]:

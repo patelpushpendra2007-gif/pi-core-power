@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -105,7 +107,15 @@ class CompactRequest(BaseModel):
 def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
     pcp_engine = orchestrator or PCPOrchestrator()
 
-    app = FastAPI(title=__app_name__, version=__version__)
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
+        try:
+            await pcp_engine.mcp.connect_all()
+            yield
+        finally:
+            await pcp_engine.mcp.close()
+
+    app = FastAPI(title=__app_name__, version=__version__, lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -114,14 +124,6 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     app.state.pcp = pcp_engine
-
-    @app.on_event("startup")
-    async def connect_mcp_servers() -> None:
-        await pcp_engine.mcp.connect_all()
-
-    @app.on_event("shutdown")
-    async def close_mcp_servers() -> None:
-        await pcp_engine.mcp.close()
 
     web_dir = pcp_engine.config.root_dir / "web"
     if web_dir.exists():
@@ -178,24 +180,33 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
 
     @app.post("/api/chat")
     async def chat(req: ChatRequest) -> dict[str, Any]:
-        resp = await pcp_engine.handle_message(
-            text=req.message,
-            session_id=req.session_id,
-            user_id=req.user_id,
-            attachments=req.attachments,
-            preferred_language=req.preferred_language,
-            force_multi_agent=req.multi_agent,
-            force_verify=req.verify,
-            skip_clarification=req.skip_clarification,
-            mode=req.mode,
-            extended_thinking=req.extended_thinking,
-            response_style=req.response_style,
-            project_id=req.project_id,
-        )
+        try:
+            resp = await pcp_engine.handle_message(
+                text=req.message,
+                session_id=req.session_id,
+                user_id=req.user_id,
+                attachments=req.attachments,
+                preferred_language=req.preferred_language,
+                force_multi_agent=req.multi_agent,
+                force_verify=req.verify,
+                skip_clarification=req.skip_clarification,
+                mode=req.mode,
+                extended_thinking=req.extended_thinking,
+                response_style=req.response_style,
+                project_id=req.project_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
         return resp.model_dump()
 
     @app.post("/api/chat/stream")
     async def chat_stream(req: ChatRequest) -> StreamingResponse:
+        if req.project_id:
+            try:
+                pcp_engine.projects.get_project(req.project_id)
+            except ValueError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+
         async def event_gen():
             yield _sse_event({"event": "status", "stage": "Starting", "mode": req.mode})
             events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
@@ -404,7 +415,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except Exception as exc:
+        except (OSError, RuntimeError) as exc:
             raise HTTPException(status_code=500, detail=f"Project file indexing failed: {exc}") from exc
 
     @app.get("/api/mcp")

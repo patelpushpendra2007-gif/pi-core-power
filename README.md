@@ -76,3 +76,36 @@ copy .env.example .env
 ```powershell
 .\.venv\Scripts\pytest.exe -v
 ```
+
+## Claude-Style Workspace Features
+
+- **Extended Thinking**: Enable the chat-bar toggle for a brief user-facing reasoning outline and elapsed-time accordion. Anthropic requests native adaptive thinking and presents only a concise user-facing outline; other providers use the same outline format. Hidden/private scratch reasoning is not displayed.
+- **Projects**: Create a project in the Web Studio, add project instructions, and upload PDF, DOCX, text, CSV, Markdown, or supported code files. Each project has an isolated ChromaDB collection; relevant passages are retrieved for its chats and cited as project sources. Uploads are limited to 10 MB per file.
+- **Artifacts**: The right drawer keeps generated code and report versions, shows version diffs, and provides copy/download controls. HTML/JS previews run in a sandboxed iframe; Mermaid rendering loads Mermaid from jsDelivr.
+- **MCP tools**: Configure external servers in [`config/mcp_servers.json`](config/mcp_servers.json). Supported transports are `stdio` (including `npx` commands), `streamable-http`, and `sse`. Use `${ENVIRONMENT_VARIABLE}` references for credentials instead of writing secrets into the JSON file. Tools annotated read-only can run directly; other MCP calls require a per-call Allow/Reject decision in the live chat.
+
+Example MCP configuration:
+
+```json
+{
+  "servers": [
+    {
+      "name": "local-tools",
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "your-mcp-server-package"],
+      "env": {}
+    },
+    {
+      "name": "remote-tools",
+      "transport": "streamable-http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${MCP_SERVER_TOKEN}"
+      }
+    }
+  ]
+}
+```
+
+The chat input supports `/init` (generate `PCP.md`), `/review` (review `git diff`), `/fix <issue>` (prepare a unified diff and wait for approval before applying), `/test` (request approval before running the project `.venv` pytest suite), and `/compact` (save a compact summary of the current session). Writing style presets are available in the Web Studio sidebar.

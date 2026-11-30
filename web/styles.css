@@ -188,6 +188,25 @@ input, select, textarea {
 .terminal-result { font-size: 11px; overflow-wrap: anywhere; }
 .approval-card { border: 1px solid rgba(245, 158, 11, 0.5); padding: 8px; border-radius: 8px; background: rgba(245, 158, 11, 0.08); }
 .approval-card pre { max-height: 120px; white-space: pre-wrap; }
+.project-manager { gap: 7px; }
+.project-manager .inline-controls { align-items: stretch; }
+.project-manager input, .project-manager select, .project-manager textarea { min-width: 0; width: 100%; }
+.thinking-toggle { display: flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 0.82rem; }
+.thinking-toggle input { accent-color: var(--accent); }
+.thought-process { margin: 0 0 8px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: rgba(99, 102, 241, 0.06); }
+.thought-process summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; }
+.thought-process pre { white-space: pre-wrap; margin: 8px 0 0; }
+.syntax-keyword { color: #c792ea; }
+.syntax-string { color: #c3e88d; }
+.syntax-number { color: #f78c6c; }
+.syntax-comment { color: #7f8c98; font-style: italic; }
+.artifact-markdown { padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: #172033; max-height: 340px; overflow: auto; }
+.artifact-markdown h1, .artifact-markdown h2, .artifact-markdown h3 { margin: 0.7em 0 0.35em; }
+.artifact-markdown pre { white-space: pre-wrap; }
+.artifact-version-diff { max-height: 180px; overflow: auto; white-space: pre-wrap; }
+.project-doc { font-size: 0.78rem; }
+.fix-proposal { margin-top: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
+.fix-proposal pre { max-height: 260px; overflow: auto; white-space: pre-wrap; }
 .syntax-keyword { color: #c792ea; }
 .syntax-string { color: #c3e88d; }
 .syntax-comment { color: #7f8c9f; }
