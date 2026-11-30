@@ -1,14 +1,1 @@
-{
-  "version": 2,
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/api/index.py?__path=/$1"
-    }
-  ],
-  "functions": {
-    "api/index.py": {
-      "includeFiles": "{web/**,config/**,pcp/**}"
-    }
-  }
-}
+{"version":2,"rewrites":[{"source":"/api/(.*)","destination":"/api/index.py?__path=/api/$1"}],"functions":{"api/index.py":{"includeFiles":"{config/**,pcp/**,web/**}"}}}
