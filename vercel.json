@@ -8,11 +8,7 @@
   ],
   "functions": {
     "api/index.py": {
-      "includeFiles": [
-        "config/**",
-        "web/**",
-        "plugins/**"
-      ]
+      "includeFiles": "{config/**,web/**,plugins/**}"
     }
   }
 }
