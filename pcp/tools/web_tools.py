@@ -11,8 +11,6 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
-from bs4 import BeautifulSoup
-from ddgs import DDGS
 
 from pcp.config.loader import PCPConfig
 from pcp.core.types import SourceCitation
@@ -129,6 +127,14 @@ class WebSearchTool(BaseTool):
             return ToolResult(success=False, error=f"Tavily search error: {exc}")
 
     async def _search_ddgs(self, query: str, limit: int) -> ToolResult:
+        try:
+            from ddgs import DDGS
+        except ImportError:
+            return ToolResult(
+                success=False,
+                error="Web search requires the optional 'ddgs' package or a configured Tavily API key.",
+            )
+
         def _run() -> list[dict[str, Any]]:
             with DDGS() as ddgs:
                 return list(ddgs.text(query, max_results=limit))
@@ -204,6 +210,13 @@ class WebReadTool(BaseTool):
                 raw_html = resp.text
 
             if "html" in content_type.lower() or "<html" in raw_html[:500].lower():
+                try:
+                    from bs4 import BeautifulSoup
+                except ImportError:
+                    return ToolResult(
+                        success=False,
+                        error="Reading HTML pages requires the optional 'beautifulsoup4' package.",
+                    )
                 soup = BeautifulSoup(raw_html, "html.parser")
                 title = (soup.title.string or "").strip() if soup.title and soup.title.string else final_url
                 for tag in soup(["script", "style", "noscript", "svg", "nav", "footer", "aside"]):

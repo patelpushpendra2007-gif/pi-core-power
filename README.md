@@ -77,6 +77,12 @@ copy .env.example .env
 .\.venv\Scripts\pytest.exe -v
 ```
 
+## Vercel Serverless Deployment
+
+The root `requirements.txt` contains the lean runtime set used by Vercel. `python-multipart` is included because the FastAPI upload and voice endpoints declare multipart form fields. Deploy the project with Vercel's Python runtime; `api/index.py` exports the FastAPI app and `vercel.json` sends incoming routes to it.
+
+On Vercel, configured data, upload, output, plugin, SQLite, and ChromaDB paths are redirected under `/tmp/pi-core-power`. Serverless `/tmp` storage is temporary and is not shared across cold starts. Long-term and project vector indexes fall back to SQLite when ChromaDB is unavailable. The lean deployment does not install optional Claude/OpenAI, MCP, document parsing, image, math, or voice SDKs; Gemini and core chat/workspace functionality remain available.
+
 ## Claude-Style Workspace Features
 
 - **Extended Thinking**: Enable the chat-bar toggle for a brief user-facing reasoning outline and elapsed-time accordion. Anthropic requests native adaptive thinking and presents only a concise user-facing outline; other providers use the same outline format. Hidden/private scratch reasoning is not displayed.

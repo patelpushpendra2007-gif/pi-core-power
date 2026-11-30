@@ -160,9 +160,46 @@ class PCPConfig(BaseModel):
     def resolve_path(self, relative_or_abs: str | Path) -> Path:
         """Resolve a path relative to project root_dir and ensure parent exists if needed."""
         p = Path(relative_or_abs)
+        if os.environ.get("VERCEL"):
+            serverless_path = self._resolve_serverless_storage_path(p)
+            if serverless_path is not None:
+                return serverless_path
         if p.is_absolute():
             return p
         return (self.root_dir / p).resolve()
+
+    def _resolve_serverless_storage_path(self, requested: Path) -> Path | None:
+        storage_root = Path(os.environ.get("TMPDIR", "/tmp")) / "pi-core-power"
+        configured_roots = (
+            ("data", self.settings.system.data_dir),
+            ("outputs", self.settings.system.outputs_dir),
+            ("uploads", self.settings.system.uploads_dir),
+            ("plugins", self.settings.system.plugins_dir),
+            ("data", self.settings.memory.chroma_dir),
+            ("data", self.settings.memory.sqlite_path),
+        )
+        for bucket, configured in configured_roots:
+            configured_path = Path(configured).expanduser()
+            if configured_path.is_absolute():
+                configured_absolute = configured_path.resolve()
+                requested_absolute = (
+                    requested.resolve()
+                    if requested.is_absolute()
+                    else (self.root_dir / requested).resolve()
+                )
+            else:
+                configured_absolute = (self.root_dir / configured_path).resolve()
+                requested_absolute = (
+                    requested.resolve()
+                    if requested.is_absolute()
+                    else (self.root_dir / requested).resolve()
+                )
+            try:
+                remainder = requested_absolute.relative_to(configured_absolute)
+            except ValueError:
+                continue
+            return (storage_root / bucket / remainder).resolve()
+        return None
 
     def ensure_runtime_dirs(self) -> None:
         """Create required data, outputs, uploads, and plugins directories."""

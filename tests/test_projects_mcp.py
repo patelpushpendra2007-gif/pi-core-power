@@ -116,3 +116,28 @@ async def test_mcp_empty_configuration_is_a_clean_noop(isolated_config) -> None:
     await manager.connect_all()
     assert manager.status() == {"servers": []}
     await manager.close()
+
+
+def test_project_index_falls_back_to_isolated_sqlite_vectors(isolated_config, monkeypatch) -> None:
+    def unavailable_chroma(*_args, **_kwargs):
+        raise RuntimeError("ChromaDB is unavailable")
+
+    monkeypatch.setattr("pcp.projects.manager._make_chroma_collection", unavailable_chroma)
+    manager = ProjectManager(isolated_config)
+    first = manager.create_project("SQLite one")
+    second = manager.create_project("SQLite two")
+
+    manager.ingest_file(first["id"], "notes.md", b"Gateway uses signed session tokens.")
+    manager.ingest_file(second["id"], "notes.md", b"Service uses OAuth access tokens.")
+
+    first_results = manager.retrieve(first["id"], "What validates the gateway session?")
+    assert first_results and "signed session tokens" in first_results[0]["content"]
+    first_other_query = manager.retrieve(first["id"], "OAuth access tokens")
+    second_results = manager.retrieve(second["id"], "OAuth access tokens")
+    assert first_other_query and all(
+        "OAuth access tokens" not in item["content"] for item in first_other_query
+    )
+    assert second_results and "OAuth access tokens" in second_results[0]["content"]
+
+    manager.delete_project(first["id"])
+    assert manager.retrieve(second["id"], "OAuth access tokens")

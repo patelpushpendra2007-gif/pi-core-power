@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import re
 import shutil
+import sqlite3
 import threading
 from pathlib import Path, PureWindowsPath
 from typing import Any
 from uuid import uuid4
 
 from pcp.config.loader import PCPConfig
-from pcp.memory.long_term import _make_chroma_collection
+from pcp.memory.long_term import _make_chroma_collection, embed_text_local
+
+logger = logging.getLogger(__name__)
 
 _SUPPORTED_SUFFIXES = {
     ".pdf", ".docx", ".txt", ".md", ".csv", ".py", ".js", ".jsx", ".ts", ".tsx",
@@ -157,14 +161,31 @@ class ProjectManager:
         ]
 
     def delete_project(self, project_id: str) -> None:
-        import chromadb
-
         with self._lock:
             project = self._get(project_id)
-            client = chromadb.PersistentClient(path=str(self.chroma_dir))
-            collection_names = {getattr(item, "name", item) for item in client.list_collections()}
-            if project["collection"] in collection_names:
-                client.delete_collection(project["collection"])
+            collection = self._collections.get(project_id)
+            if isinstance(collection, _SQLiteProjectCollection):
+                collection.delete()
+            else:
+                try:
+                    import chromadb
+
+                    client = chromadb.PersistentClient(path=str(self.chroma_dir))
+                    collection_names = {
+                        getattr(item, "name", item) for item in client.list_collections()
+                    }
+                    if project["collection"] in collection_names:
+                        client.delete_collection(project["collection"])
+                except Exception as exc:
+                    logger.warning(
+                        "Could not delete ChromaDB collection for project %s: %s",
+                        project_id,
+                        exc,
+                    )
+                    _SQLiteProjectCollection(
+                        self.project_dir / "project_vectors.sqlite3",
+                        project["collection"],
+                    ).delete()
             self._collections.pop(project_id, None)
             del self._projects[project_id]
             shutil.rmtree(self.project_dir / project_id, ignore_errors=False)
@@ -179,10 +200,21 @@ class ProjectManager:
     def _get_collection(self, project: dict[str, Any]) -> Any:
         project_id = project["id"]
         if project_id not in self._collections:
-            self._collections[project_id] = _make_chroma_collection(
-                self.chroma_dir,
-                project["collection"],
-            )
+            try:
+                self._collections[project_id] = _make_chroma_collection(
+                    self.chroma_dir,
+                    project["collection"],
+                )
+            except Exception as exc:
+                logger.warning(
+                    "ChromaDB unavailable for project %s; using SQLite vector index: %s",
+                    project_id,
+                    exc,
+                )
+                self._collections[project_id] = _SQLiteProjectCollection(
+                    self.project_dir / "project_vectors.sqlite3",
+                    project["collection"],
+                )
         return self._collections[project_id]
 
     def _read_metadata(self) -> dict[str, dict[str, Any]]:
@@ -220,14 +252,149 @@ def _safe_filename(filename: str) -> str:
     return safe[:180]
 
 
+class _SQLiteProjectCollection:
+    """Project-scoped vector collection used when ChromaDB is unavailable."""
+
+    def __init__(self, path: Path, collection: str) -> None:
+        self.path = path
+        self.collection = collection
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS project_vectors (
+                    collection TEXT NOT NULL,
+                    id TEXT NOT NULL,
+                    document TEXT NOT NULL,
+                    metadata TEXT NOT NULL,
+                    embedding TEXT NOT NULL,
+                    PRIMARY KEY (collection, id)
+                )
+                """
+            )
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.path))
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def get(self, where: dict[str, Any] | None = None) -> dict[str, list[str]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, metadata FROM project_vectors WHERE collection = ?",
+                (self.collection,),
+            ).fetchall()
+        ids = [
+            row["id"]
+            for row in rows
+            if not where
+            or all(json.loads(row["metadata"]).get(key) == value for key, value in where.items())
+        ]
+        return {"ids": ids}
+
+    def delete(
+        self,
+        ids: list[str] | None = None,
+        where: dict[str, Any] | None = None,
+    ) -> None:
+        if ids:
+            placeholders = ",".join("?" for _ in ids)
+            with self._connect() as conn:
+                conn.execute(
+                    f"DELETE FROM project_vectors WHERE collection = ? AND id IN ({placeholders})",
+                    [self.collection, *ids],
+                )
+            return
+        if where:
+            matching_ids = self.get(where=where)["ids"]
+            if matching_ids:
+                self.delete(ids=matching_ids)
+            return
+        with self._connect() as conn:
+            conn.execute("DELETE FROM project_vectors WHERE collection = ?", (self.collection,))
+
+    def upsert(
+        self,
+        ids: list[str],
+        documents: list[str],
+        metadatas: list[dict[str, Any]],
+    ) -> None:
+        rows = [
+            (
+                self.collection,
+                document_id,
+                document,
+                json.dumps(metadata, ensure_ascii=False),
+                json.dumps(embed_text_local(document)),
+            )
+            for document_id, document, metadata in zip(ids, documents, metadatas)
+        ]
+        with self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO project_vectors (collection, id, document, metadata, embedding)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(collection, id) DO UPDATE SET
+                    document = excluded.document,
+                    metadata = excluded.metadata,
+                    embedding = excluded.embedding
+                """,
+                rows,
+            )
+
+    def count(self) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM project_vectors WHERE collection = ?",
+                (self.collection,),
+            ).fetchone()
+        return int(row[0])
+
+    def query(
+        self,
+        query_texts: list[str],
+        n_results: int,
+        include: list[str] | None = None,
+    ) -> dict[str, list[list[Any]]]:
+        del include
+        query_vector = embed_text_local(query_texts[0] if query_texts else "")
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, document, metadata, embedding
+                FROM project_vectors WHERE collection = ?
+                """,
+                (self.collection,),
+            ).fetchall()
+        scored = []
+        for row in rows:
+            vector = json.loads(row["embedding"])
+            similarity = sum(left * right for left, right in zip(query_vector, vector))
+            scored.append((1.0 - similarity, row))
+        scored.sort(key=lambda item: item[0])
+        selected = scored[:max(0, n_results)]
+        return {
+            "ids": [[row["id"] for _, row in selected]],
+            "documents": [[row["document"] for _, row in selected]],
+            "metadatas": [[json.loads(row["metadata"]) for _, row in selected]],
+            "distances": [[distance for distance, _ in selected]],
+        }
+
+
 def _extract_text(filename: str, content: bytes) -> str:
     suffix = Path(filename).suffix.casefold()
     if suffix == ".pdf":
-        from pypdf import PdfReader
+        try:
+            from pypdf import PdfReader
+        except ImportError as exc:
+            raise ValueError("PDF indexing requires the optional 'pypdf' package.") from exc
 
         return "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(content)).pages)
     if suffix == ".docx":
-        from docx import Document
+        try:
+            from docx import Document
+        except ImportError as exc:
+            raise ValueError("DOCX indexing requires the optional 'python-docx' package.") from exc
 
         document = Document(io.BytesIO(content))
         return "\n".join(paragraph.text for paragraph in document.paragraphs)

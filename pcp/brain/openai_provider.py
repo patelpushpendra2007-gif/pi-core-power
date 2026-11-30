@@ -5,9 +5,10 @@ from __future__ import annotations
 import base64
 import mimetypes
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import openai
+if TYPE_CHECKING:
+    import openai
 
 from pcp.brain.base import (
     ImageGenerationResult,
@@ -24,7 +25,7 @@ class OpenAIProvider(LLMProvider):
     def __init__(self, config: ProviderConfig, provider_name: str = "openai") -> None:
         self.config = config
         self.provider_name = provider_name
-        self._client: openai.AsyncOpenAI | None = None
+        self._client: Any = None
 
     def is_configured(self) -> bool:
         if not self.config.enabled:
@@ -33,12 +34,14 @@ class OpenAIProvider(LLMProvider):
             return bool(self.config.resolve_base_url())
         return bool(self.config.resolve_api_key())
 
-    def _get_client(self) -> openai.AsyncOpenAI:
+    def _get_client(self) -> Any:
         api_key = self.config.resolve_api_key()
         base_url = self.config.resolve_base_url()
         if self.provider_name != "local" and not api_key:
             raise RuntimeError(f"Missing API key in env var '{self.config.api_key_env}' for OpenAI.")
         if self._client is None:
+            import openai
+
             kwargs: dict[str, Any] = {
                 "api_key": api_key or "local-key",
                 "timeout": float(self.config.timeout_seconds),

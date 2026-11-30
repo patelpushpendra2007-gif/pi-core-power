@@ -5,9 +5,10 @@ from __future__ import annotations
 import base64
 import mimetypes
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import anthropic
+if TYPE_CHECKING:
+    import anthropic
 
 from pcp.brain.base import LLMProvider, LLMResponse, extract_thinking_and_answer
 from pcp.config.loader import ProviderConfig
@@ -20,16 +21,18 @@ class ClaudeProvider(LLMProvider):
 
     def __init__(self, config: ProviderConfig) -> None:
         self.config = config
-        self._client: anthropic.AsyncAnthropic | None = None
+        self._client: Any = None
 
     def is_configured(self) -> bool:
         return bool(self.config.enabled and self.config.resolve_api_key())
 
-    def _get_client(self) -> anthropic.AsyncAnthropic:
+    def _get_client(self) -> Any:
         api_key = self.config.resolve_api_key()
         if not api_key:
             raise RuntimeError(f"Missing API key in env var '{self.config.api_key_env}' for Claude.")
         if self._client is None:
+            import anthropic
+
             self._client = anthropic.AsyncAnthropic(
                 api_key=api_key,
                 timeout=float(self.config.timeout_seconds),

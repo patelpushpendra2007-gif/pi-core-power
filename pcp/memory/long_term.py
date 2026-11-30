@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import re
 import sqlite3
@@ -12,6 +13,8 @@ from typing import Any
 from uuid import uuid4
 
 from pcp.core.types import MemoryItem, MemoryProposal, utc_now_iso
+
+logger = logging.getLogger(__name__)
 
 
 def embed_text_local(text: str, dim: int = 384) -> list[float]:
@@ -88,8 +91,9 @@ class LongTermMemory:
         self.backend_name: str = "chromadb"
         try:
             self._collection = _make_chroma_collection(self.chroma_dir, self.collection_name)
-        except Exception:
+        except Exception as exc:
             self.backend_name = "sqlite_vector_fallback"
+            logger.warning("ChromaDB unavailable; using SQLite vector memory: %s", exc)
 
         self._init_consent_tables()
 

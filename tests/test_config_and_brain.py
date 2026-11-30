@@ -32,6 +32,29 @@ def test_model_status_reflects_environment_key(isolated_config, monkeypatch) -> 
     assert status["providers"]["gemini"]["configured"] is True
 
 
+def test_vercel_runtime_paths_use_tmp_without_redirecting_project_config(
+    isolated_config, monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+
+    isolated_config.ensure_runtime_dirs()
+
+    assert isolated_config.resolve_path("data/pcp_state.db") == (
+        tmp_path / "pi-core-power" / "data" / "pcp_state.db"
+    )
+    assert isolated_config.resolve_path("uploads/request.txt") == (
+        tmp_path / "pi-core-power" / "uploads" / "request.txt"
+    )
+    assert isolated_config.resolve_path("outputs/result.txt") == (
+        tmp_path / "pi-core-power" / "outputs" / "result.txt"
+    )
+    assert isolated_config.resolve_path("config/models.yaml") == (
+        isolated_config.root_dir / "config" / "models.yaml"
+    )
+    assert (tmp_path / "pi-core-power" / "data").is_dir()
+
+
 @pytest.mark.parametrize(
     "api_key",
     [

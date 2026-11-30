@@ -13,11 +13,6 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.sse import sse_client
-from mcp.client.stdio import stdio_client
-from mcp.client.streamable_http import streamable_http_client
-
 from pcp.config.loader import PCPConfig
 from pcp.tools.base import BaseTool, ToolResult
 from pcp.tools.registry import ToolRegistry
@@ -33,7 +28,7 @@ class MCPClientManager:
         self.config = config
         self.registry = registry
         self._exit_stack = AsyncExitStack()
-        self._sessions: dict[str, ClientSession] = {}
+        self._sessions: dict[str, Any] = {}
         self._server_status: dict[str, dict[str, Any]] = {}
         self._approvals: dict[str, dict[str, Any]] = {}
         self._approval_futures: dict[str, asyncio.Future[bool]] = {}
@@ -105,7 +100,15 @@ class MCPClientManager:
                 }
                 logger.exception("Could not connect configured MCP server %s", name)
 
-    async def _connect_server(self, definition: dict[str, Any]) -> ClientSession:
+    async def _connect_server(self, definition: dict[str, Any]) -> Any:
+        try:
+            from mcp import ClientSession, StdioServerParameters
+            from mcp.client.sse import sse_client
+            from mcp.client.stdio import stdio_client
+            from mcp.client.streamable_http import streamable_http_client
+        except ImportError as exc:
+            raise RuntimeError("MCP servers require the optional 'mcp' package.") from exc
+
         transport = str(definition.get("transport", "stdio")).casefold()
         if transport == "stdio":
             command = str(definition.get("command", "")).strip()

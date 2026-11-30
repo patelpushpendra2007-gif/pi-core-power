@@ -6,6 +6,7 @@ import asyncio
 import importlib.util
 import inspect
 import json
+import os
 import time
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -16,22 +17,7 @@ from pcp.config.loader import PCPConfig
 from pcp.core.types import ToolCallTrace
 from pcp.tools.api_connector import APIConnectorTool
 from pcp.tools.base import BaseTool, ToolResult
-from pcp.tools.file_tools import FileReaderTool, FileWriterTool
-from pcp.tools.image_tools import ImageGenerateTool, ImageUnderstandTool
-from pcp.tools.math_solver import MathSolverTool
-from pcp.tools.python_sandbox import PythonSandboxTool
-from pcp.tools.voice_tools import VoiceSTTTool, VoiceTTSTool
 from pcp.tools.web_tools import WebReadTool, WebSearchTool
-from pcp.tools.workspace_tools import (
-    WorkspaceListFilesTool,
-    WorkspacePatchFileTool,
-    WorkspaceReadFileTool,
-    WorkspaceSearchCodeTool,
-    WorkspaceTerminalTool,
-    WorkspaceWriteFileTool,
-)
-from pcp.workspace.commands import CommandExecutor
-from pcp.workspace.service import WorkspaceService
 
 _EXTERNAL_TOOL_TIMEOUT_SECONDS = 3.0
 _TOOL_CACHE_TTL_SECONDS = 30.0
@@ -185,20 +171,25 @@ def build_default_registry(
     command_executor: CommandExecutor | None = None,
 ) -> ToolRegistry:
     """Create the default ToolRegistry populated with all 7 core categories + plugins."""
+    from pcp.tools.python_sandbox import PythonSandboxTool
+    from pcp.tools.workspace_tools import (
+        WorkspaceListFilesTool,
+        WorkspacePatchFileTool,
+        WorkspaceReadFileTool,
+        WorkspaceSearchCodeTool,
+        WorkspaceTerminalTool,
+        WorkspaceWriteFileTool,
+    )
+    from pcp.workspace.commands import CommandExecutor
+    from pcp.workspace.service import WorkspaceService
+
     registry = ToolRegistry()
     workspace_service = workspace or WorkspaceService(config)
     terminal_executor = command_executor or CommandExecutor(workspace_service)
-    for tool in (
+    tools: list[BaseTool] = [
         WebSearchTool(config),
         WebReadTool(config),
         PythonSandboxTool(config),
-        FileReaderTool(config),
-        FileWriterTool(config),
-        MathSolverTool(),
-        ImageUnderstandTool(config, brain),
-        ImageGenerateTool(config, brain),
-        VoiceSTTTool(brain),
-        VoiceTTSTool(config, brain),
         APIConnectorTool(config),
         WorkspaceListFilesTool(workspace_service),
         WorkspaceReadFileTool(workspace_service),
@@ -206,7 +197,27 @@ def build_default_registry(
         WorkspaceWriteFileTool(workspace_service),
         WorkspacePatchFileTool(workspace_service),
         WorkspaceTerminalTool(terminal_executor),
-    ):
+    ]
+
+    if not os.environ.get("VERCEL"):
+        from pcp.tools.file_tools import FileReaderTool, FileWriterTool
+        from pcp.tools.image_tools import ImageGenerateTool, ImageUnderstandTool
+        from pcp.tools.math_solver import MathSolverTool
+        from pcp.tools.voice_tools import VoiceSTTTool, VoiceTTSTool
+
+        tools.extend(
+            [
+                FileReaderTool(config),
+                FileWriterTool(config),
+                MathSolverTool(),
+                ImageUnderstandTool(config, brain),
+                ImageGenerateTool(config, brain),
+                VoiceSTTTool(brain),
+                VoiceTTSTool(config, brain),
+            ]
+        )
+
+    for tool in tools:
         registry.register(tool)
 
     registry.discover_plugins(config.resolve_path(config.settings.system.plugins_dir))
