@@ -435,10 +435,10 @@ class PCPOrchestrator:
             )
         )
         if should_verify:
-            allow_web = force_verify is True or route.needs_verification or route.primary_intent in {
-                RouteIntent.RESEARCH,
-                RouteIntent.AUTOMATION,
-            }
+            allow_web = force_verify is True or (
+                route.needs_verification
+                and route.primary_intent in {RouteIntent.RESEARCH, RouteIntent.AUTOMATION}
+            )
             draft_answer, verification_report = await self.verifier.verify(
                 user_query=user_text,
                 draft_answer=draft_answer,
@@ -603,7 +603,7 @@ class PCPOrchestrator:
             selected_provider = "gemini" if route.is_critical or mode == "deep" else None
             selected_model = (
                 "gemini-3.0-flash" if route.is_critical else
-                "gemini-3.0-pro" if mode == "deep" else None
+                "gemini-2.5-pro" if mode == "deep" else None
             )
             if on_token is not None and not extended_thinking:
                 llm_resp = await self.brain.generate_stream(

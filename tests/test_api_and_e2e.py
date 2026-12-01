@@ -6,7 +6,7 @@ import json
 
 from fastapi.testclient import TestClient
 
-from pcp.api.server import create_app
+from pcp.api.server import ChatRequest, create_app
 from pcp.core.orchestrator import PCPOrchestrator
 from pcp.core.types import SourceCitation
 from pcp.tools.base import BaseTool, ToolResult
@@ -20,6 +20,13 @@ class _MockWebTool(BaseTool):
 
     async def execute(self, **kwargs) -> ToolResult:
         return self._result
+
+
+def test_chat_api_defaults_to_deep_multi_agent_mode() -> None:
+    request = ChatRequest(message="Explain a design decision.")
+
+    assert request.mode == "deep"
+    assert request.multi_agent is True
 
 
 def test_api_health_model_switch_and_tools(orchestrator: PCPOrchestrator) -> None:
@@ -382,9 +389,14 @@ def test_deep_mode_selects_gemini_pro(orchestrator: PCPOrchestrator) -> None:
 
     response = TestClient(create_app(orchestrator)).post(
         "/api/chat",
-        json={"message": "Write a short Python hello-world example.", "session_id": "t-deep", "mode": "deep"},
+        json={
+            "message": "Write a short Python hello-world example.",
+            "session_id": "t-deep",
+            "mode": "deep",
+            "multi_agent": False,
+        },
     )
     generation_call = next(call for call in provider.calls if call["type"] == "text")
 
     assert response.status_code == 200
-    assert generation_call["model"] == "gemini-3.0-pro"
+    assert generation_call["model"] == "gemini-2.5-pro"

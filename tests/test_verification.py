@@ -22,6 +22,18 @@ class _MockWebSearchTool(BaseTool):
         return ToolResult(success=True, text="mock search", sources=self._sources)
 
 
+def test_chat_without_factual_claims_gets_high_confidence() -> None:
+    score = VerificationEngine._compute_confidence(
+        claim_checks=[],
+        sources=[],
+        tool_traces=[],
+        contradictions=[],
+        draft_answer="A concise conversational response.",
+    )
+
+    assert 0.85 <= score <= 0.96
+
+
 async def test_self_critique_fixes_arithmetic_error(isolated_config) -> None:
     brain = BrainManager(isolated_config)
     registry = build_default_registry(isolated_config, brain)

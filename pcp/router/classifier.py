@@ -90,15 +90,18 @@ def temperature_for_query(text: str, intent: RouteIntent | None = None) -> float
 
 
 _EMERGENCY_PATTERNS = re.compile(
-    r"\b(medical emergency|urgent medical help|need an ambulance|life[- ]threatening|"
+    r"\b(need an ambulance|urgent medical help|"
     r"not breathing|can't breathe|cannot breathe|"
     r"difficulty breathing|choking|severe bleeding|bleeding heavily|unconscious|overdose|poisoned|"
     r"poisoning|severe chest pain|suspected heart attack|possible stroke|gas leak|"
-    r"fire in (?:my|the)|building on fire|car crash|road accident|"
-    r"serious accident|just had an accident|collapsed|having a seizure|seizure right now|"
-    r"suicide attempt|self[- ]harm right now|in immediate danger|immediate danger|"
+    r"fire in (?:my|the)|building on fire|car crash|"
+    r"just had an accident|collapsed|having a seizure|seizure right now|"
+    r"self[- ]harm right now|in immediate danger|immediate danger|"
     r"unsafe right now|someone is threatening me|"
     r"someone is (?:hurt|unconscious|not breathing)|having a (?:heart attack|stroke)|"
+    r"(?:i(?:'m| am)|my friend is|someone is)\s+(?:having|in)\s+a medical emergency|"
+    r"i (?:have|am having) a medical emergency|"
+    r"trouble breathing|"
     r"saans nahi aa rahi|behosh|bahut khoon beh|zeher kha|heart attack ho raha|"
     r"stroke ho raha|aag lag gayi|gas leak|"
     r"सांस नहीं आ रही|बेहोश|बहुत खून बह|जहर खा|दिल का दौरा|आग लग गई|गैस लीक)\b",
@@ -106,7 +109,26 @@ _EMERGENCY_PATTERNS = re.compile(
 )
 _EMERGENCY_EDUCATIONAL_CONTEXT = re.compile(
     r"\b(what is|symptoms of|explain|research|definition|history|causes of|essay|"
-    r"awareness|training|policy|article about)\b",
+    r"awareness|training|policy|article about|startup|pitch deck|business plan|"
+    r"architecture|app idea|product concept|market research|"
+    r"case study|benchmark|analysis|analytical|simulation|fictional|hypothetical|"
+    r"preparedness|incident response plan|safety protocol|presentation)\b",
+    re.I,
+)
+_IMMEDIATE_PERSONAL_CRISIS = re.compile(
+    r"\b(?:i(?:'m| am) (?:not breathing|having trouble breathing|in immediate danger|"
+    r"about to (?:hurt|kill) myself)|i (?:can't|cannot) breathe(?: right now)?|"
+    r"my friend is (?:unconscious|not breathing|having a seizure|having a heart attack|having a stroke)|"
+    r"someone is (?:unconscious|not breathing|bleeding heavily)|"
+    r"my (?:friend|child|partner|parent|family member) is (?:unconscious|not breathing|"
+    r"having a seizure|having a heart attack|having a stroke)|"
+    r"(?:i|my friend|someone) (?:just attempted suicide|is overdosing|is having a seizure|"
+    r"is having a heart attack|is having a stroke)(?: right now| currently)?)\b",
+    re.I,
+)
+_ACTIVE_OPERATIONAL_INCIDENT = re.compile(
+    r"\b(?:production down|production outage|server down|service outage|security incident)\b"
+    r".{0,30}\b(?:right now|currently|ongoing|active|just began)\b",
     re.I,
 )
 _CRITICAL_PATTERNS = re.compile(
@@ -238,7 +260,7 @@ class IntentRouter:
             top_intent == RouteIntent.AUTOMATION
             or (len(secondary) >= 1 and top_score >= 2.5 and len(text.split()) >= 12)
         )
-        if is_critical or mode == "deep":
+        if is_critical:
             needs_multi_agent = False
 
         # Accuracy-first principle: verify factual/research/multi-agent claims
@@ -271,14 +293,22 @@ class IntentRouter:
 
     @staticmethod
     def is_emergency_query(text: str) -> bool:
-        return bool(
-            _EMERGENCY_PATTERNS.search(text)
-            and not _EMERGENCY_EDUCATIONAL_CONTEXT.search(text)
-        )
+        if not _EMERGENCY_PATTERNS.search(text):
+            return False
+        if _EMERGENCY_EDUCATIONAL_CONTEXT.search(text):
+            return bool(_IMMEDIATE_PERSONAL_CRISIS.search(text))
+        return True
 
     @staticmethod
     def is_critical_query(text: str) -> bool:
-        return IntentRouter.is_emergency_query(text) or bool(_CRITICAL_PATTERNS.search(text))
+        if IntentRouter.is_emergency_query(text):
+            return True
+        if not _CRITICAL_PATTERNS.search(text):
+            return False
+        return not (
+            _EMERGENCY_EDUCATIONAL_CONTEXT.search(text)
+            and not _ACTIVE_OPERATIONAL_INCIDENT.search(text)
+        )
 
     async def _llm_refine(self, text: str, baseline: RouteDecision) -> RouteDecision | None:
         provider = self.brain.get_provider_for_role("router")

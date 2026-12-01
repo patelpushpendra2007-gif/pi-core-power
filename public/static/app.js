@@ -2,7 +2,7 @@ const state = {
   sessionId: "web-" + Math.random().toString(36).slice(2, 8),
   modelStatus: null,
   attachments: [],
-  mode: "balanced",
+  mode: "deep",
   tasks: [],
   workspaceChanges: [],
   activeProjectId: "",
@@ -67,7 +67,7 @@ let backgroundLastFrame = 0;
 const modeDescriptions = {
   critical: "Fastest model, live output, and immediate action-first responses.",
   balanced: "Smart routing, parallel tools, and quick verification.",
-  deep: "Gemini 3.0 Pro with full verification for complex work.",
+  deep: "Gemini 2.5 Pro with silent Critic review and full verification.",
 };
 
 function qualityStarFactor() {
@@ -2243,6 +2243,16 @@ function appendAssistantResponse(resp) {
     : "";
   row.innerHTML = `${thoughtHtml}<div class="msg-bubble markdown-body">${renderMarkdown(resp.answer)}</div>${metaHtml}${detailsHtml}`;
   el("chatFeed").appendChild(row);
+  const message = row.querySelector(".markdown-body");
+  if (typeof window.renderMathInElement === "function" && message) {
+    window.renderMathInElement(message, {
+      delimiters: [
+        { left: "$$", right: "$$", display: true },
+        { left: "$", right: "$", display: false },
+      ],
+      ignoredTags: ["script", "noscript", "style", "textarea", "pre", "code"],
+    });
+  }
   el("chatFeed").scrollTop = el("chatFeed").scrollHeight;
 
   if (resp.workspace_changes?.length) {

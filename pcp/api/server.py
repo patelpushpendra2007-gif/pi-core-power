@@ -28,10 +28,10 @@ class ChatRequest(BaseModel):
     session_id: str = "default"
     user_id: str = "default"
     preferred_language: str | None = None
-    multi_agent: bool = False
+    multi_agent: bool = True
     verify: bool | None = None
     skip_clarification: bool = False
-    mode: Literal["critical", "balanced", "deep"] = "balanced"
+    mode: Literal["critical", "balanced", "deep"] = "deep"
     extended_thinking: bool = False
     response_style: Literal["normal", "concise", "explanatory", "formal", "hinglish_peer"] = "normal"
     project_id: str | None = None

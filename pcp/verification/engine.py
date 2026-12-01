@@ -293,7 +293,7 @@ class VerificationEngine:
             # Conversational or creative answer with no concrete factual assertions
             if "i'm not sure" in draft_answer.lower():
                 return 0.40
-            return 0.84 if sources else 0.78
+            return 0.90 if sources else 0.88
 
         total = len(claim_checks)
         verified_n = sum(1 for c in claim_checks if c.status == "verified")

@@ -67,6 +67,21 @@ def test_query_temperature_matches_reasoning_and_creative_intents() -> None:
     assert temperature_for_query("What do you recommend?") == 0.3
 
 
+def test_emergency_detection_ignores_product_and_analytical_context() -> None:
+    router = IntentRouter()
+
+    assert not router.is_emergency_query(
+        "Prepare a startup pitch deck for an SOS medical emergency and accident alert app."
+    )
+    assert not router.is_emergency_query(
+        "Research software architecture for gas-leak and overdose detection."
+    )
+    assert router.is_emergency_query("My friend is unconscious and not breathing.")
+    assert router.is_emergency_query(
+        "I am in immediate danger right now; I cannot breathe."
+    )
+
+
 def test_clarifier_flags_ambiguous_prompts_only() -> None:
     clarifier = AmbiguityClarifier()
 

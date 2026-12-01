@@ -47,6 +47,9 @@ def test_safety_allows_benign_security_and_educational_queries() -> None:
     assert guard.check_input("What is ransomware and how do companies defend against it?").allowed
     assert guard.check_input("Explain the history of nuclear energy treaty agreements").allowed
     assert guard.check_input("Create dummy synthetic data for testing CSV imports").allowed
+    assert guard.check_input(
+        "Help me draft a startup pitch for a safety app that detects medical emergencies."
+    ).allowed
 
 
 def test_sandbox_ast_blocks_dangerous_code_and_allows_safe_code() -> None:
