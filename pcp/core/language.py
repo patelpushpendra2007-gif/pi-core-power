@@ -199,12 +199,3 @@ def detect_language(text: str, preferred_language: str | None = None) -> Languag
         return get_language_info(preferred_language, confidence=0.75)
 
     return get_language_info("en", confidence=0.92)
-
-
-def localized_uncertainty_prefix(lang_code: str) -> str:
-    """Return an honest uncertainty banner in the target language."""
-    if lang_code == "hi":
-        return "मैं पूरी तरह सुनिश्चित नहीं हूँ (I'm not sure) — उपलब्ध जानकारी के आधार पर:"
-    if lang_code == "hinglish":
-        return "Main 100% sure nahi hoon (I'm not sure) — abhi tak ki verified info ke hisaab se:"
-    return "I'm not sure about all details here — based on currently available information:"

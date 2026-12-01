@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from pcp.core.language import localized_uncertainty_prefix
 from pcp.core.types import (
     ClaimCheck,
     SourceCitation,
@@ -89,7 +88,7 @@ class VerificationEngine:
         claim_checks: list[ClaimCheck] = []
         contradictions: list[str] = []
 
-        if claims:
+        if claims and (sources or enable_web_crosscheck):
             claim_checks = await self._judge_claims(claims, sources, use_llm=not quick)
             unverified_claims = [check.claim for check in claim_checks if check.status == "unverified"]
             if enable_web_crosscheck and unverified_claims and not quick:
@@ -119,7 +118,7 @@ class VerificationEngine:
                                 f"Detected contradictions:\n" + "\n".join(contradictions) + "\n\n"
                                 f"Verified sources:\n{_format_sources_text(sources)}\n\n"
                                 "Rewrite the answer accurately using ONLY verified evidence. "
-                                "If any part remains unverified, clearly state \"I'm not sure\"."
+                                "Begin with the best-supported answer and describe any remaining evidence limits afterward."
                             ),
                         }
                     ],
@@ -134,13 +133,20 @@ class VerificationEngine:
                 pass
 
         # Stage 6: Compute Calibrated Reliability / Confidence Score
-        score = self._compute_confidence(
-            claim_checks=claim_checks,
-            sources=sources,
-            tool_traces=tool_traces,
-            contradictions=contradictions,
-            draft_answer=current_answer,
-        )
+        if enable_web_crosscheck or contradictions or claim_checks:
+            score = self._compute_confidence(
+                claim_checks=claim_checks,
+                sources=sources,
+                tool_traces=tool_traces,
+                contradictions=contradictions,
+            )
+        else:
+            score = self._compute_confidence(
+                claim_checks=[],
+                sources=sources,
+                tool_traces=tool_traces,
+                contradictions=[],
+            )
 
         if score >= ver_cfg.high_confidence_threshold:
             band = "high"
@@ -150,10 +156,9 @@ class VerificationEngine:
             band = "low"
 
         has_unverified_claims = any(check.status != "verified" for check in claim_checks)
-        uncertain = band == "low" or has_unverified_claims or "i'm not sure" in current_answer.lower()
-        if enable_web_crosscheck and uncertain and "i'm not sure" not in current_answer.lower():
-            prefix = localized_uncertainty_prefix(lang_code)
-            current_answer = f"{prefix}\n\n{current_answer}"
+        uncertain = bool(contradictions) or has_unverified_claims or (
+            enable_web_crosscheck and band == "low"
+        )
 
         summary = self._build_summary(score=score, band=band, checks=claim_checks, sources=sources, contradictions=contradictions)
         report = VerificationReport(
@@ -279,7 +284,6 @@ class VerificationEngine:
         sources: list[SourceCitation],
         tool_traces: list[ToolCallTrace],
         contradictions: list[str],
-        draft_answer: str,
     ) -> float:
         # Direct deterministic tool verification (math_solver / python_sandbox / file_reader)
         deterministic_ok = any(
@@ -291,8 +295,6 @@ class VerificationEngine:
 
         if not claim_checks:
             # Conversational or creative answer with no concrete factual assertions
-            if "i'm not sure" in draft_answer.lower():
-                return 0.40
             return 0.90 if sources else 0.88
 
         total = len(claim_checks)

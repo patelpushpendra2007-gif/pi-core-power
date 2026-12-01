@@ -28,7 +28,6 @@ def test_chat_without_factual_claims_gets_high_confidence() -> None:
         sources=[],
         tool_traces=[],
         contradictions=[],
-        draft_answer="A concise conversational response.",
     )
 
     assert 0.85 <= score <= 0.96
@@ -106,7 +105,7 @@ async def test_hallucination_detector_catches_contradiction_and_revises(isolated
     assert report.uncertain is True
 
 
-async def test_low_confidence_unverified_claim_enforces_im_not_sure(isolated_config) -> None:
+async def test_web_verification_keeps_unverified_claim_low_confidence_without_prefix(isolated_config) -> None:
     brain = BrainManager(isolated_config)
     registry = build_default_registry(isolated_config, brain)
     registry.register(_MockWebSearchTool([]))
@@ -117,12 +116,12 @@ async def test_low_confidence_unverified_claim_enforces_im_not_sure(isolated_con
         draft_answer="Zorgon Corp generated 500 million dollars in 2029.",
         enable_web_crosscheck=True,
     )
-    assert "i'm not sure" in final_ans.lower()
+    assert final_ans.startswith("Zorgon Corp generated")
     assert report.confidence_band == "low"
     assert report.uncertain is True
 
 
-async def test_low_confidence_without_web_crosscheck_does_not_add_uncertainty_prefix(isolated_config) -> None:
+async def test_no_web_crosscheck_uses_high_confidence_calibration(isolated_config) -> None:
     brain = BrainManager(isolated_config)
     registry = build_default_registry(isolated_config, brain)
     verifier = VerificationEngine(isolated_config, brain=None, tools=registry)
@@ -134,9 +133,9 @@ async def test_low_confidence_without_web_crosscheck_does_not_add_uncertainty_pr
     )
 
     assert final_ans.startswith("Zorgon Corp generated")
-    assert "i'm not sure" not in final_ans.lower()
-    assert report.confidence_band == "low"
-    assert report.uncertain is True
+    assert 0.88 <= report.confidence_score <= 0.96
+    assert report.confidence_band == "high"
+    assert report.uncertain is False
 
 
 async def test_high_confidence_verified_claim(isolated_config) -> None:

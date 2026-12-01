@@ -11,7 +11,7 @@
 2. **Accuracy-First Verification Engine**
    - Multi-stage verification: `Draft -> Self-Critique -> Claim Extraction -> Web Cross-Check -> Hallucination Detector -> Confidence Score`.
    - Automatically searches factual, research, recent, and low-confidence questions; includes source links and flags unverified claims rather than presenting them as certain.
-   - Enforces `"I'm not sure"` disclosure whenever evidence is incomplete or unverified, and returns calibrated reliability scores (`high` / `medium` / `low`) with source links.
+   - Leads with the best-supported answer, describes material evidence limits without a forced disclaimer prefix, and returns calibrated reliability scores (`high` / `medium` / `low`) with source links.
    - Ambiguity Clarifier asks concise clarifying questions before guessing on underspecified inputs.
 
 3. **Configurable Brain Layer & Easy Model Switching**

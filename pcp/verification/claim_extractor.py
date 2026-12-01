@@ -60,8 +60,6 @@ class ClaimExtractor:
             s = raw.strip(" -*\t")
             if len(s) < 18 or len(s) > 240:
                 continue
-            if "i'm not sure" in s.lower() or "main 100% sure nahi" in s.lower():
-                continue
             if _FACTUAL_HINT.search(s):
                 candidates.append(s)
             if len(candidates) >= max_claims:
