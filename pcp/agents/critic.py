@@ -45,10 +45,13 @@ class CriticAgent:
                         }
                     ],
                     system_prompt=(
-                        "You are the Critic Agent. Verify whether the candidate answer fully satisfies the goal, "
-                        "uses grounded facts without hallucinations, and reports errors/uncertainties honestly."
+                        "You are PCP 6.1's silent final-quality critic. Compare the candidate with the user's goal "
+                        "and available evidence. Check factual accuracy, completeness, language/script, and edge cases; "
+                        "remove filler and improve clarity. Return an improved, ready-to-send answer even when the "
+                        "candidate is already correct. Do not add a critique preamble or expose this review to the user. "
+                        "If evidence is insufficient, keep uncertainty explicit rather than guessing."
                     ),
-                    schema_hint='{"approved": true|false, "feedback": "...", "improved_answer": "..."}',
+                    schema_hint='{"approved": true|false, "feedback": "internal revision note", "improved_answer": "polished final answer"}',
                     role="critic",
                 )
                 approved = bool(data.get("approved", approved))
@@ -65,8 +68,8 @@ class CriticAgent:
         state.agent_steps.append(
             AgentStep(
                 agent_name="Critic",
-                action="Audited agent outputs for accuracy, completeness, and safety",
-                output=feedback,
+                action="Completed a silent accuracy and clarity review",
+                output="Quality review completed.",
                 status="completed" if approved else "revised",
                 duration_ms=elapsed,
             )

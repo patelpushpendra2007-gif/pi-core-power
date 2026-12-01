@@ -8,14 +8,14 @@ from typing import Any
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 
 class ActiveModelConfig(BaseModel):
     """Active primary LLM provider and model."""
 
     provider: str = "gemini"
-    model: str = "gemini-3.0-flash"
+    model: str = "gemini-2.5-pro"
 
 
 class ProviderConfig(BaseModel):
@@ -31,9 +31,17 @@ class ProviderConfig(BaseModel):
     stt_model: str | None = None
     tts_model: str | None = None
     available_models: list[str] = Field(default_factory=list)
-    temperature: float = 0.2
-    max_tokens: int = 4096
+    temperature: float = 0.3
+    max_output_tokens: int = Field(
+        default=8192,
+        validation_alias=AliasChoices("max_output_tokens", "max_tokens"),
+    )
     timeout_seconds: int = 60
+
+    @property
+    def max_tokens(self) -> int:
+        """Backward-compatible name used by provider SDKs."""
+        return self.max_output_tokens
 
     def resolve_api_key(self) -> str | None:
         """Read API key from environment without mutating config files."""

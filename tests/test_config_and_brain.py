@@ -32,6 +32,16 @@ def test_model_status_reflects_environment_key(isolated_config, monkeypatch) -> 
     assert status["providers"]["gemini"]["configured"] is True
 
 
+def test_default_model_and_output_token_configuration(isolated_config) -> None:
+    assert isolated_config.models.active.provider == "gemini"
+    assert isolated_config.models.active.model == "gemini-2.5-pro"
+    gemini_config = isolated_config.models.providers["gemini"]
+    assert gemini_config.default_model == "gemini-2.5-pro"
+    assert gemini_config.temperature == 0.3
+    assert gemini_config.max_output_tokens == 8192
+    assert gemini_config.max_tokens == 8192
+
+
 def test_vercel_runtime_paths_use_tmp_without_redirecting_project_config(
     isolated_config, monkeypatch, tmp_path
 ) -> None:
@@ -96,7 +106,7 @@ async def test_gemini_retries_aq_key_in_vertex_mode_after_standard_403(monkeypat
     assert client_factory.call_args_list[1].kwargs == {"vertexai": True, "api_key": "AQ.example"}
 
 
-async def test_gemini_retries_temporary_error_then_falls_back_to_pro(monkeypatch) -> None:
+async def test_gemini_retries_temporary_error_then_falls_back_to_flash(monkeypatch) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "AQ.example")
     temporary_error = RuntimeError("service unavailable")
     temporary_error.status_code = 503
@@ -106,7 +116,7 @@ async def test_gemini_retries_temporary_error_then_falls_back_to_pro(monkeypatch
         ProviderConfig(
             api_key_env="GEMINI_API_KEY",
             default_model="gemini-3.0-flash",
-            available_models=["gemini-3.0-flash", "gemini-3.0-pro"],
+            available_models=["gemini-3.0-flash", "gemini-2.5-flash"],
         )
     )
     provider._client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate_content)))
@@ -115,11 +125,37 @@ async def test_gemini_retries_temporary_error_then_falls_back_to_pro(monkeypatch
     result = await provider.generate([{"role": "user", "content": "test"}])
 
     assert result.content == "Recovered"
-    assert result.model == "gemini-3.0-pro"
+    assert result.model == "gemini-2.5-flash"
     assert [call.kwargs["model"] for call in generate_content.await_args_list] == [
         "gemini-3.0-flash",
         "gemini-3.0-flash",
-        "gemini-3.0-pro",
+        "gemini-2.5-flash",
+    ]
+
+
+async def test_gemini_rate_limit_falls_back_from_pro_to_flash(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.example")
+    rate_limit = RuntimeError("rate limited")
+    rate_limit.status_code = 429
+    response = SimpleNamespace(text="Recovered with flash", usage_metadata=None)
+    generate_content = AsyncMock(side_effect=[rate_limit, rate_limit, response])
+    provider = GeminiProvider(
+        ProviderConfig(
+            api_key_env="GEMINI_API_KEY",
+            default_model="gemini-2.5-pro",
+            available_models=["gemini-2.5-pro", "gemini-2.5-flash", "gemini-3.0-flash"],
+        )
+    )
+    provider._client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate_content)))
+    monkeypatch.setattr("pcp.brain.gemini_provider.asyncio.sleep", AsyncMock())
+
+    result = await provider.generate([{"role": "user", "content": "test"}])
+
+    assert result.model == "gemini-2.5-flash"
+    assert [call.kwargs["model"] for call in generate_content.await_args_list] == [
+        "gemini-2.5-pro",
+        "gemini-2.5-pro",
+        "gemini-2.5-flash",
     ]
 
 
@@ -130,12 +166,12 @@ async def test_gemini_404_falls_back_to_gemini_3_flash(monkeypatch) -> None:
     flash_not_found = RuntimeError("404 NOT_FOUND")
     flash_not_found.status_code = 404
     response = SimpleNamespace(text="Recovered with flash lite", usage_metadata=None)
-    generate_content = AsyncMock(side_effect=[not_found, flash_not_found, response])
+    generate_content = AsyncMock(side_effect=[not_found, flash_not_found, flash_not_found, response])
     provider = GeminiProvider(
         ProviderConfig(
             api_key_env="GEMINI_API_KEY",
             default_model="gemini-3.0-pro",
-            available_models=["gemini-3.0-flash", "gemini-3.0-pro"],
+            available_models=["gemini-2.5-flash", "gemini-3.0-flash", "gemini-3.0-pro"],
         )
     )
     provider._client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate_content)))
@@ -146,6 +182,7 @@ async def test_gemini_404_falls_back_to_gemini_3_flash(monkeypatch) -> None:
     assert result.model == "gemini-3.1-flash-lite"
     assert [call.kwargs["model"] for call in generate_content.await_args_list] == [
         "gemini-3.0-pro",
+        "gemini-2.5-flash",
         "gemini-3.0-flash",
         "gemini-3.1-flash-lite",
     ]
@@ -155,8 +192,10 @@ async def test_gemini_3_flash_404_falls_back_to_verified_flash_lite(monkeypatch)
     monkeypatch.setenv("GEMINI_API_KEY", "AQ.example")
     not_found = RuntimeError("404 NOT_FOUND")
     not_found.status_code = 404
+    flash_not_found = RuntimeError("404 NOT_FOUND")
+    flash_not_found.status_code = 404
     response = SimpleNamespace(text="Recovered", usage_metadata=None)
-    generate_content = AsyncMock(side_effect=[not_found, response])
+    generate_content = AsyncMock(side_effect=[not_found, flash_not_found, response])
     provider = GeminiProvider(
         ProviderConfig(
             api_key_env="GEMINI_API_KEY",
@@ -172,6 +211,7 @@ async def test_gemini_3_flash_404_falls_back_to_verified_flash_lite(monkeypatch)
     assert result.model == "gemini-3.1-flash-lite"
     assert [call.kwargs["model"] for call in generate_content.await_args_list] == [
         "gemini-3.0-flash",
+        "gemini-2.5-flash",
         "gemini-3.1-flash-lite",
     ]
 
@@ -209,7 +249,7 @@ async def test_gemini_stream_404_falls_back_before_emitting_tokens(monkeypatch) 
     )
 
     assert response.content == "Recovered with flash."
-    assert response.model == "gemini-3.0-flash"
+    assert response.model == "gemini-2.5-flash"
     assert tokens == ["Recovered ", "with flash."]
 
 
@@ -243,7 +283,7 @@ async def test_gemini_stream_awaits_coroutine_returning_async_iterator() -> None
         yield SimpleNamespace(text="streamed.")
 
     async def generate_content_stream(**kwargs):
-        assert kwargs["model"] == "gemini-3.0-flash"
+        assert kwargs["model"] == "gemini-2.5-flash"
         return stream_chunks()
 
     provider = GeminiProvider(ProviderConfig(api_key_env="GEMINI_API_KEY"))

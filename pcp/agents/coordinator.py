@@ -12,6 +12,7 @@ from pcp.agents.planner import PlannerAgent
 from pcp.agents.researcher import ResearcherAgent
 from pcp.core.identity import build_system_prompt
 from pcp.core.types import Attachment, LanguageInfo, MemoryItem
+from pcp.router.classifier import temperature_for_query
 
 if TYPE_CHECKING:
     from pcp.brain.manager import BrainManager
@@ -92,7 +93,6 @@ class MultiAgentCoordinator:
 
             await self._synthesize_draft(
                 state,
-                on_token=on_token,
                 extended_thinking=extended_thinking,
                 response_style=response_style,
             )
@@ -102,18 +102,19 @@ class MultiAgentCoordinator:
                     {
                         "event": "verification",
                         "status": "completed" if approved else "failed",
-                        "feedback": feedback,
                     }
                 )
             if approved:
                 break
+
+        if on_token is not None and not extended_thinking and state.draft_answer:
+            await on_token(state.draft_answer)
 
         return state
 
     async def _synthesize_draft(
         self,
         state: SharedTaskState,
-        on_token: Callable[[str], Awaitable[None]] | None = None,
         extended_thinking: bool = False,
         response_style: str = "normal",
     ) -> None:
@@ -142,22 +143,13 @@ class MultiAgentCoordinator:
                         ),
                     }
                 ]
-                if on_token is not None and not extended_thinking:
-                    resp = await self.brain.generate_stream(
-                        messages=messages,
-                        on_token=on_token,
-                        system_prompt=sys_prompt,
-                        role="planner",
-                    )
-                else:
-                    resp = await self.brain.generate(
-                        messages=messages,
-                        system_prompt=sys_prompt,
-                        role="planner",
-                        extended_thinking=extended_thinking,
-                    )
-                    if on_token is not None and resp.content:
-                        await on_token(resp.content)
+                resp = await self.brain.generate(
+                    messages=messages,
+                    system_prompt=sys_prompt,
+                    temperature=temperature_for_query(state.user_query),
+                    role="planner",
+                    extended_thinking=extended_thinking,
+                )
                 state.internal_thinking = resp.thinking
                 state.draft_answer = resp.content.strip()
                 return

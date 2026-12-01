@@ -1071,6 +1071,18 @@ async function loadTools() {
 }
 
 function bindEvents() {
+  el("chatFeed").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-copy-code]");
+    if (!button) return;
+    const code = button.closest(".code-block")?.querySelector("code")?.textContent || "";
+    try {
+      await navigator.clipboard.writeText(code);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Copy failed";
+    }
+    window.setTimeout(() => { button.textContent = "Copy"; }, 1400);
+  });
   el("responseModeSelect").addEventListener("change", (event) => {
     state.mode = event.target.value;
     el("responseModeHint").textContent = modeDescriptions[state.mode];
@@ -1313,7 +1325,8 @@ async function sendMessage() {
           pending.started = true;
           pending.bubble.textContent = "";
         }
-        pending.bubble.textContent += event.text;
+        pending.buffer += event.text;
+        pending.bubble.innerHTML = renderMarkdown(pending.buffer);
         el("chatFeed").scrollTop = el("chatFeed").scrollHeight;
       } else if (event.event === "complete") {
         completed = event.response;
@@ -1800,7 +1813,7 @@ function updatePreview(path, content, kind = "") {
   let preview = content || "";
   let scriptPolicy = "script-src 'none'";
   if (mode === "markdown" || mode === "md") {
-    preview = `<main class="artifact-markdown">${renderMarkdown(content)}</main>`;
+    preview = `<main class="artifact-markdown">${renderMarkdown(content, false)}</main>`;
   } else if (mode === "mermaid" || mode === "mmd") {
     scriptPolicy = "script-src https://cdn.jsdelivr.net 'unsafe-inline'";
     preview = `<pre class="mermaid">${escapeHtml(content)}</pre><script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({startOnLoad:false,securityLevel:'strict'}); await mermaid.run();</script>`;
@@ -1820,43 +1833,114 @@ function updatePreview(path, content, kind = "") {
   iframe.srcdoc = `<!doctype html><html><head>${csp}<meta charset="utf-8"></head><body>${preview}</body></html>`;
 }
 
-function renderMarkdown(markdown) {
-  const inline = (text) => escapeHtml(text)
-    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/`([^`]+)`/g, "<code>$1</code>");
-  const output = [];
-  let paragraph = [];
-  let inList = false;
-  const flushParagraph = () => {
-    if (paragraph.length) output.push(`<p>${inline(paragraph.join(" "))}</p>`);
-    paragraph = [];
+function renderMarkdown(markdown, copyButtons = true) {
+  const inline = (text) => {
+    const codeSpans = [];
+    let safe = escapeHtml(text).replace(/`([^`]+)`/g, (_match, code) => {
+      const marker = `\u0000${codeSpans.length}\u0000`;
+      codeSpans.push(`<code>${code}</code>`);
+      return marker;
+    });
+    safe = safe
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+      .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "<em>$1</em>");
+    return safe.replace(/\u0000(\d+)\u0000/g, (_match, index) => codeSpans[Number(index)]);
   };
-  for (const line of String(markdown).split(/\r?\n/)) {
-    const heading = /^(#{1,3})\s+(.+)$/.exec(line);
-    const listItem = /^\s*[-*]\s+(.+)$/.exec(line);
+  const lines = String(markdown).split(/\r?\n/);
+  const output = [];
+  const isList = (line) => /^\s*(?:[-*+]|\d+[.)])\s+/.test(line);
+  const isTableSeparator = (line) =>
+    /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+  const isBlockStart = (index) => {
+    const line = lines[index] || "";
+    return /^\s*```/.test(line) || /^#{1,6}\s+/.test(line) || /^\s*>/.test(line) ||
+      isList(line) || (line.includes("|") && isTableSeparator(lines[index + 1] || ""));
+  };
+  const cells = (line) => {
+    const value = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+    return value.split("|").map((cell) => cell.trim());
+  };
+
+  for (let index = 0; index < lines.length;) {
+    const line = lines[index];
+    if (!line.trim()) {
+      index += 1;
+      continue;
+    }
+
+    const fence = /^\s*```([\w+-]*)\s*$/.exec(line);
+    if (fence) {
+      const language = (fence[1] || "text").toLowerCase().replace(/[^a-z0-9_+-]/g, "");
+      const codeLines = [];
+      index += 1;
+      while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) {
+        codeLines.push(lines[index]);
+        index += 1;
+      }
+      if (index < lines.length) index += 1;
+      const copyButton = copyButtons
+        ? '<button class="code-copy-btn" type="button" data-copy-code>Copy</button>'
+        : "";
+      output.push(
+        `<div class="code-block"><div class="code-block-header"><span>${escapeHtml(language)}</span>${copyButton}</div>` +
+        `<pre><code class="language-${language}">${highlightCode(codeLines.join("\n"))}</code></pre></div>`,
+      );
+      continue;
+    }
+
+    const heading = /^(#{1,6})\s+(.+)$/.exec(line);
     if (heading) {
-      flushParagraph();
-      if (inList) output.push("</ul>");
-      inList = false;
       const level = heading[1].length;
       output.push(`<h${level}>${inline(heading[2])}</h${level}>`);
-    } else if (listItem) {
-      flushParagraph();
-      if (!inList) output.push("<ul>");
-      inList = true;
-      output.push(`<li>${inline(listItem[1])}</li>`);
-    } else if (!line.trim()) {
-      flushParagraph();
-      if (inList) output.push("</ul>");
-      inList = false;
-    } else {
-      if (inList) output.push("</ul>");
-      inList = false;
-      paragraph.push(line);
+      index += 1;
+      continue;
     }
+
+    if (/^\s*>/.test(line)) {
+      const quoteLines = [];
+      while (index < lines.length && /^\s*>/.test(lines[index])) {
+        quoteLines.push(lines[index].replace(/^\s*>\s?/, ""));
+        index += 1;
+      }
+      output.push(`<blockquote><p>${inline(quoteLines.join(" "))}</p></blockquote>`);
+      continue;
+    }
+
+    if (line.includes("|") && isTableSeparator(lines[index + 1] || "")) {
+      const headers = cells(line);
+      index += 2;
+      const rows = [];
+      while (index < lines.length && lines[index].includes("|") && lines[index].trim()) {
+        rows.push(cells(lines[index]));
+        index += 1;
+      }
+      output.push(
+        `<div class="markdown-table-wrap"><table><thead><tr>${headers.map((cell) => `<th>${inline(cell)}</th>`).join("")}</tr></thead>` +
+        `<tbody>${rows.map((row) => `<tr>${headers.map((_header, cellIndex) => `<td>${inline(row[cellIndex] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`,
+      );
+      continue;
+    }
+
+    if (isList(line)) {
+      const ordered = /^\s*\d+[.)]\s+/.test(line);
+      const tag = ordered ? "ol" : "ul";
+      const items = [];
+      while (index < lines.length && isList(lines[index]) && /^\s*\d+[.)]\s+/.test(lines[index]) === ordered) {
+        items.push(lines[index].replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ""));
+        index += 1;
+      }
+      output.push(`<${tag}>${items.map((item) => `<li>${inline(item)}</li>`).join("")}</${tag}>`);
+      continue;
+    }
+
+    const paragraph = [line];
+    index += 1;
+    while (index < lines.length && lines[index].trim() && !isBlockStart(index)) {
+      paragraph.push(lines[index]);
+      index += 1;
+    }
+    output.push(`<p>${inline(paragraph.join(" "))}</p>`);
   }
-  flushParagraph();
-  if (inList) output.push("</ul>");
   return output.join("\n");
 }
 
@@ -2104,7 +2188,7 @@ function appendAssistantPending(mode) {
   row.appendChild(bubble);
   el("chatFeed").appendChild(row);
   el("chatFeed").scrollTop = el("chatFeed").scrollHeight;
-  return { row, bubble, checklist, started: false };
+  return { row, bubble, checklist, started: false, buffer: "" };
 }
 
 function appendAssistantResponse(resp) {
@@ -2157,7 +2241,7 @@ function appendAssistantResponse(resp) {
   const thoughtHtml = resp.internal_thinking
     ? `<details class="thought-process"><summary>Thought Process · ${Number(resp.thinking_seconds || 0).toFixed(1)}s</summary><pre>${escapeHtml(resp.internal_thinking)}</pre></details>`
     : "";
-  row.innerHTML = `${thoughtHtml}<div class="msg-bubble">${escapeHtml(resp.answer)}</div>${metaHtml}${detailsHtml}`;
+  row.innerHTML = `${thoughtHtml}<div class="msg-bubble markdown-body">${renderMarkdown(resp.answer)}</div>${metaHtml}${detailsHtml}`;
   el("chatFeed").appendChild(row);
   el("chatFeed").scrollTop = el("chatFeed").scrollHeight;
 

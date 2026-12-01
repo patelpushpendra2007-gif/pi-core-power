@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pcp.core.clarifier import AmbiguityClarifier
 from pcp.core.types import Attachment, Message, RouteIntent
-from pcp.router.classifier import IntentRouter
+from pcp.router.classifier import IntentRouter, temperature_for_query
 
 
 async def test_router_classifies_all_seven_intents() -> None:
@@ -37,12 +37,34 @@ async def test_router_classifies_all_seven_intents() -> None:
     assert r_auto.needs_multi_agent is True
 
 
-async def test_low_confidence_question_triggers_web_verification() -> None:
+async def test_general_advice_stays_on_chat_without_tools() -> None:
     decision = await IntentRouter().route("Is there a better approach?")
 
-    assert decision.confidence < 0.72
-    assert decision.needs_verification is True
-    assert "web_search" in decision.recommended_tools
+    assert decision.primary_intent == RouteIntent.CHAT
+    assert decision.needs_verification is False
+    assert decision.recommended_tools == []
+
+
+async def test_file_formats_do_not_trigger_file_tools_without_upload() -> None:
+    decision = await IntentRouter().route("What is a good way to organize my PDF notes?")
+
+    assert decision.primary_intent == RouteIntent.CHAT
+    assert "file_reader" not in decision.recommended_tools
+    assert "file_writer" not in decision.recommended_tools
+
+
+async def test_uploaded_file_reference_without_attachment_does_not_call_reader() -> None:
+    decision = await IntentRouter().route("Please summarize the uploaded PDF.")
+
+    assert decision.primary_intent == RouteIntent.FILE
+    assert "file_reader" not in decision.recommended_tools
+
+
+def test_query_temperature_matches_reasoning_and_creative_intents() -> None:
+    assert temperature_for_query("Write a Python function", RouteIntent.CODE) == 0.3
+    assert temperature_for_query("Solve this equation", RouteIntent.MATH) == 0.3
+    assert temperature_for_query("Brainstorm ideas for a launch") == 0.65
+    assert temperature_for_query("What do you recommend?") == 0.3
 
 
 def test_clarifier_flags_ambiguous_prompts_only() -> None:

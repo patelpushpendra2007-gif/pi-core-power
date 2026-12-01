@@ -38,7 +38,7 @@ from pcp.core.types import (
 from pcp.memory.manager import MemoryManager
 from pcp.mcp_client import MCPClientManager
 from pcp.projects import ProjectManager
-from pcp.router.classifier import IntentRouter
+from pcp.router.classifier import IntentRouter, temperature_for_query
 from pcp.safety.guard import SafetyGuard
 from pcp.tools.registry import ToolRegistry, build_default_registry
 from pcp.tools.base import ToolResult
@@ -187,7 +187,16 @@ class PCPOrchestrator:
                         ttft_ms=_elapsed_ms(start_time),
                     )
 
-        if project_id and project is not None:
+        project_file_reference = bool(
+            re.search(
+                r"\b(?:uploaded|attached|provided|project knowledge|knowledge base|indexed)\s+"
+                r"(?:file|document|pdf|docx|spreadsheet|csv|knowledge)?\b",
+                user_text,
+                re.I,
+            )
+        )
+        has_uploaded_file = any(att.kind == "file" for att in attachments)
+        if project_id and project is not None and (has_uploaded_file or project_file_reference):
             project_chunks = await asyncio.to_thread(self.projects.retrieve, project_id, user_text, 5)
             if project_chunks:
                 workspace_rules += "\n\nRelevant Project Knowledge:\n" + "\n\n".join(
@@ -355,6 +364,11 @@ class PCPOrchestrator:
         provider_used = self.brain.active_provider_name
         model_used = self.brain.active_model_name
         reasoning_started = time.perf_counter()
+        defer_multi_agent_stream = (
+            route.needs_multi_agent
+            and self.config.settings.multi_agent.enabled
+            and on_token is not None
+        )
 
         if route.needs_multi_agent and self.config.settings.multi_agent.enabled:
             ma_state = await self.multi_agent.run(
@@ -362,7 +376,7 @@ class PCPOrchestrator:
                 language=lang_info,
                 attachments=attachments,
                 memories=memories,
-                on_token=emit_token if on_token is not None else None,
+                on_token=None if defer_multi_agent_stream else (emit_token if on_token is not None else None),
                 on_progress=emit_event if on_event is not None else None,
                 workspace_rules=workspace_rules,
                 extended_thinking=extended_thinking,
@@ -439,6 +453,8 @@ class PCPOrchestrator:
         safety_out = self.safety.check_output(draft_answer, lang_code=lang_info.code)
         if not safety_out.allowed:
             draft_answer = safety_out.localized_refusal
+        if defer_multi_agent_stream:
+            await emit_token(draft_answer)
 
         # Record final assistant reply in short-term memory
         self.memory.record_turn(
@@ -594,6 +610,7 @@ class PCPOrchestrator:
                     messages=messages,
                     on_token=on_token,
                     system_prompt=sys_prompt,
+                    temperature=temperature_for_query(user_text, route.primary_intent),
                     preferred_provider=selected_provider,
                     model=selected_model,
                 )
@@ -601,6 +618,7 @@ class PCPOrchestrator:
                 llm_resp = await self.brain.generate(
                     messages=messages,
                     system_prompt=sys_prompt,
+                    temperature=temperature_for_query(user_text, route.primary_intent),
                     preferred_provider=selected_provider,
                     model=selected_model,
                     extended_thinking=extended_thinking,

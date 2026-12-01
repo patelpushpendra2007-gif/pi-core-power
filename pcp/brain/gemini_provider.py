@@ -25,9 +25,9 @@ logger = logging.getLogger(__name__)
 _TRANSIENT_API_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 _AUTH_API_STATUS_CODES = {401, 403}
 _MODEL_NOT_FOUND_STATUS_CODE = 404
-_FLASH_FALLBACK_MODEL = "gemini-3.0-flash"
-_LAST_RESORT_FLASH_MODEL = "gemini-3.1-flash-lite"
-_PRO_MODEL = "gemini-3.0-pro"
+_FLASH_FALLBACK_MODEL = "gemini-2.5-flash"
+_LAST_RESORT_FLASH_MODEL = "gemini-3.0-flash"
+_MODEL_NOT_FOUND_FALLBACK_MODEL = "gemini-3.1-flash-lite"
 _MAX_TEMPORARY_RETRIES = 1
 _ResponseT = TypeVar("_ResponseT")
 
@@ -103,7 +103,11 @@ class GeminiProvider(LLMProvider):
                 raise
             fallback_models = [
                 fallback
-                for fallback in (_FLASH_FALLBACK_MODEL, _LAST_RESORT_FLASH_MODEL)
+                for fallback in (
+                    _FLASH_FALLBACK_MODEL,
+                    _LAST_RESORT_FLASH_MODEL,
+                    _MODEL_NOT_FOUND_FALLBACK_MODEL,
+                )
                 if fallback != model
             ]
             last_error = exc
@@ -135,7 +139,7 @@ class GeminiProvider(LLMProvider):
         target_model = model or self.config.default_model or _FLASH_FALLBACK_MODEL
         fallback_models = [
             candidate
-            for candidate in (_FLASH_FALLBACK_MODEL, _PRO_MODEL)
+            for candidate in (_FLASH_FALLBACK_MODEL, _LAST_RESORT_FLASH_MODEL)
             if candidate != target_model and candidate in self.config.available_models
         ]
         if target_model != _FLASH_FALLBACK_MODEL and _FLASH_FALLBACK_MODEL not in fallback_models:
@@ -151,7 +155,7 @@ class GeminiProvider(LLMProvider):
         gen_cfg = types.GenerateContentConfig(
             system_instruction=system_prompt or None,
             temperature=self.config.temperature if temperature is None else temperature,
-            max_output_tokens=max_tokens or self.config.max_tokens,
+            max_output_tokens=max_tokens or self.config.max_output_tokens,
         )
 
         response_model = target_model
@@ -219,7 +223,7 @@ class GeminiProvider(LLMProvider):
         target_model = model or self.config.default_model or _FLASH_FALLBACK_MODEL
         fallback_models = [
             candidate
-            for candidate in (_FLASH_FALLBACK_MODEL, _PRO_MODEL)
+            for candidate in (_FLASH_FALLBACK_MODEL, _LAST_RESORT_FLASH_MODEL)
             if candidate != target_model and candidate in self.config.available_models
         ]
         if target_model != _FLASH_FALLBACK_MODEL and _FLASH_FALLBACK_MODEL not in fallback_models:
@@ -234,7 +238,7 @@ class GeminiProvider(LLMProvider):
         gen_cfg = types.GenerateContentConfig(
             system_instruction=system_prompt or None,
             temperature=self.config.temperature if temperature is None else temperature,
-            max_output_tokens=max_tokens or self.config.max_tokens,
+            max_output_tokens=max_tokens or self.config.max_output_tokens,
         )
 
         models_to_try = [target_model, *fallback_models]

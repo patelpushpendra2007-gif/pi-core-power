@@ -5,6 +5,8 @@ from __future__ import annotations
 from pcp.agents.base import PlanItem, SharedTaskState
 from pcp.agents.coordinator import MultiAgentCoordinator
 from pcp.agents.coder import CoderAgent
+from pcp.agents.planner import PlannerAgent
+from pcp.agents.researcher import ResearcherAgent
 from pcp.brain.manager import BrainManager
 from pcp.core.language import get_language_info
 from pcp.core.types import SourceCitation
@@ -45,7 +47,11 @@ async def test_multi_agent_collaboration_and_sandbox_verification(isolated_confi
         if "coder agent" in sp:
             return {"code": "vals = [i*i for i in range(1, 6)]\nprint('squares_sum=', sum(vals))"}
         if "critic agent" in sp:
-            return {"approved": True, "feedback": "Verified sandbox result squares_sum=55 matches formula."}
+            return {
+                "approved": True,
+                "feedback": "Verified sandbox result squares_sum=55 matches formula.",
+                "improved_answer": "The sum of squares from 1 to 5 is 55.",
+            }
         return {}
 
     brain.register_provider(
@@ -63,13 +69,18 @@ async def test_multi_agent_collaboration_and_sandbox_verification(isolated_confi
     coordinator = MultiAgentCoordinator(isolated_config, brain, registry)
 
     progress_events = []
+    streamed_tokens = []
 
     async def record_progress(event):
         progress_events.append(event)
 
+    async def record_token(token):
+        streamed_tokens.append(token)
+
     state = await coordinator.run(
         user_query="Research and compute the sum of squares from 1 to 5 using Python",
         language=get_language_info("en"),
+        on_token=record_token,
         on_progress=record_progress,
     )
 
@@ -78,11 +89,31 @@ async def test_multi_agent_collaboration_and_sandbox_verification(isolated_confi
     assert "Researcher" in agent_names
     assert "Coder" in agent_names
     assert "Critic" in agent_names
-    assert "55" in state.draft_answer
+    assert state.draft_answer == "The sum of squares from 1 to 5 is 55."
+    assert streamed_tokens == [state.draft_answer]
     assert any(t.tool_name == "python_sandbox" and t.success and "55" in t.output_preview for t in state.tool_traces)
     assert progress_events[0]["event"] == "plan"
     assert all(task.status == "completed" for task in state.plan_items)
     assert any(event["event"] == "verification" for event in progress_events)
+    assert all("feedback" not in event for event in progress_events if event["event"] == "verification")
+
+
+async def test_general_advice_does_not_trigger_research_tools(isolated_config) -> None:
+    state = SharedTaskState(
+        user_query="What is a practical way to stay organized?",
+        language=get_language_info("en"),
+    )
+    assert PlannerAgent._heuristic_plan(state) == []
+
+    registry = build_default_registry(isolated_config, None)
+    researcher = ResearcherAgent(None, registry)
+    step = PlanItem(step_id=1, assigned_agent="Researcher", task="Optional research")
+
+    await researcher.execute_step(state, step)
+
+    assert step.done is True
+    assert state.tool_traces == []
+    assert not any("[Web Search" in note for note in state.research_notes)
 
 
 async def test_multi_agent_retries_failed_step_and_coder_returns_workspace_diff(isolated_config) -> None:

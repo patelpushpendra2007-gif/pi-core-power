@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import re
 import time
 from typing import TYPE_CHECKING
 
 from pcp.agents.base import PlanItem, SharedTaskState
 from pcp.core.types import AgentStep
+
+_LIVE_RESEARCH_PATTERNS = re.compile(
+    r"\b(research|find|search|latest|recent|current|today|news|verify|weather|forecast|"
+    r"exchange rate|price of|sources?|cite|who won|release date|gdp|inflation)\b",
+    re.I,
+)
 
 if TYPE_CHECKING:
     from pcp.brain.manager import BrainManager
@@ -37,9 +44,9 @@ class ResearcherAgent:
                 if res.success:
                     notes.append(f"[Image {att.filename or att.path}]\n{res.text}")
 
-        # 2. Generate focused search query (via Brain if available, else direct task/query)
+        needs_web_search = bool(_LIVE_RESEARCH_PATTERNS.search(state.user_query))
         search_queries = [state.user_query]
-        if self.brain is not None and self.brain.has_configured_provider():
+        if needs_web_search and self.brain is not None and self.brain.has_configured_provider():
             try:
                 q_data = await self.brain.generate_json(
                     messages=[{"role": "user", "content": f"Goal: {state.user_query}\nTask: {step.task}"}],
@@ -60,7 +67,7 @@ class ResearcherAgent:
 
         discovered_urls: list[str] = []
         successful_search = False
-        for search_query in search_queries[:3]:
+        for search_query in search_queries[:3] if needs_web_search else []:
             search_res, trace = await self.tools.invoke("web_search", query=search_query, max_results=4)
             state.tool_traces.append(trace)
             if not search_res.success:
@@ -79,12 +86,14 @@ class ResearcherAgent:
             if read_res.success:
                 notes.append(f"[Page Read {url}]\n{read_res.text[:2500]}")
 
-        if not successful_search and not notes:
+        if not successful_search and not notes and needs_web_search:
             notes.append("Web search returned no live results; verify claims cautiously.")
+        elif not needs_web_search and not notes:
+            notes.append("No external research or attachment analysis was needed.")
 
         combined = "\n\n".join(notes)
         state.research_notes.append(combined)
-        step.done = successful_search or bool(state.attachments)
+        step.done = successful_search or bool(state.attachments) or not needs_web_search
         step.status = "completed" if step.done else "failed"
         step.error = "" if step.done else "Research search failed or returned no usable sources."
         elapsed = int((time.perf_counter() - start) * 1000)

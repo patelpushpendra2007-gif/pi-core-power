@@ -33,10 +33,12 @@ class PlannerAgent:
                 data = await self.brain.generate_json(
                     messages=[{"role": "user", "content": state.user_query}],
                     system_prompt=(
-                        "You are the Planner Agent in PCP 6.1. Break down the user's goal into 2 to 5 concrete steps. "
-                        "Assign each step strictly to 'Researcher' (web search, reading files/URLs, APIs) "
-                        "or 'Coder' (workspace-safe file edits, Python calculations, code generation, sandbox testing, "
-                        f"generating PDF/CSV/DOCX/XLSX).{rules}"
+                        "You are the Planner Agent in PCP 6.1. Create only steps that materially help complete the "
+                        "user's request. Assign Researcher only when the user explicitly needs current/external "
+                        "research, citations, or uploaded-file analysis; never search for ordinary conversation or "
+                        "general advice. Assign Coder only for code, calculations, or explicit artifact/file creation. "
+                        "A straightforward chat/advisory request may return an empty steps list. "
+                        f"Coder steps may include workspace-safe edits and sandbox testing.{rules}"
                     ),
                     schema_hint='{"steps": [{"assigned_agent": "Researcher|Coder", "task": "..."}]}',
                     role="planner",
@@ -49,8 +51,11 @@ class PlannerAgent:
             except Exception:
                 items = []
 
-        if not items:
-            items = self._heuristic_plan(state)
+        heuristic_items = self._heuristic_plan(state)
+        if not heuristic_items:
+            items = []
+        elif not items:
+            items = heuristic_items
 
         state.plan_items = items
         elapsed = int((time.perf_counter() - start) * 1000)
@@ -73,19 +78,28 @@ class PlannerAgent:
         idx = 1
 
         needs_research = bool(
-            re.search(r"\b(research|find|search|latest|news|compare|verify|weather|fx|map|summarize|pdf|file)\b", q, re.I)
+            re.search(
+                r"\b(research|find|search|latest|current|news|verify|weather|fx|map|sources|cite)\b",
+                q,
+                re.I,
+            )
             or state.attachments
         )
         needs_code = bool(
-            re.search(r"\b(code|python|script|calculate|solve|chart|plot|csv|excel|xlsx|pdf|docx|automate|build|test)\b", q, re.I)
+            re.search(
+                r"\b(code|python|script|calculate|solve|chart|plot|csv|excel|xlsx|pdf|docx|"
+                r"automate|build|test|implement|edit|modify|refactor|fix|bug|workspace|codebase)\b",
+                q,
+                re.I,
+            )
         )
 
-        if needs_research or not needs_code:
+        if needs_research:
             items.append(
                 PlanItem(
                     step_id=idx,
                     assigned_agent="Researcher",
-                    task=f"Gather verified facts, sources, and attachment context for: {q}",
+                    task=f"Gather requested external facts or inspect the provided attachment for: {q}",
                 )
             )
             idx += 1

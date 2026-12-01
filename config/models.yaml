@@ -3,7 +3,7 @@
 
 active:
   provider: gemini
-  model: gemini-3.0-flash
+  model: gemini-2.5-pro
 
 fallback_order:
   - gemini
@@ -15,16 +15,18 @@ providers:
   gemini:
     enabled: true
     api_key_env: GEMINI_API_KEY
-    default_model: gemini-3.0-flash
+    default_model: gemini-2.5-pro
     vision_model: gemini-3.0-flash
     image_gen_model: imagen-3.0-generate-002
     available_models:
+      - gemini-2.5-pro
+      - gemini-2.5-flash
       - gemini-3.0-flash
       - gemini-3.0-pro
       - gemini-3.1-flash-lite
       - gemini-2.0-flash
-    temperature: 0.2
-    max_tokens: 4096
+    temperature: 0.3
+    max_output_tokens: 8192
     timeout_seconds: 60
 
   claude:
@@ -36,8 +38,8 @@ providers:
       - claude-sonnet-4-5
       - claude-opus-4-1
       - claude-haiku-3-5
-    temperature: 0.2
-    max_tokens: 4096
+    temperature: 0.3
+    max_output_tokens: 8192
     timeout_seconds: 60
 
   openai:
@@ -52,8 +54,8 @@ providers:
       - gpt-4.1
       - gpt-4.1-mini
       - o4-mini
-    temperature: 0.2
-    max_tokens: 4096
+    temperature: 0.3
+    max_output_tokens: 8192
     timeout_seconds: 60
 
   local:
@@ -66,8 +68,8 @@ providers:
       - llama3.2
       - qwen2.5:14b
       - mistral
-    temperature: 0.2
-    max_tokens: 4096
+    temperature: 0.3
+    max_output_tokens: 8192
     timeout_seconds: 90
 
 # Optional per-role overrides (format: "provider:model" or null to inherit `active`)

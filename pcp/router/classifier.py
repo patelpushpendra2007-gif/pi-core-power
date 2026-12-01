@@ -27,11 +27,10 @@ _MATH_PATTERNS = re.compile(
 )
 
 _RESEARCH_PATTERNS = re.compile(
-    r"(\b(latest|recent|current|today|news|what is|what are|who|when|where|why|how many|how much|"
-    r"how does|how do|is it true|fact check|factual|source|cite|who won|when did|where is|capital of|population|"
-    r"price of|weather|forecast|temperature|stock|exchange rate|compare|benchmark|research|"
-    r"verify|fact check|sources|cite|explain what|history of|release date|gdp|inflation|"
-    r"kya hai|kaun hai|kab hua|aaj ka mausam|khabar|samachar)\b)",
+    r"(\b(latest|recent|current|today|news|is it true|fact check|source|cite|who won|"
+    r"price of|weather|forecast|stock|exchange rate|research|"
+    r"verify|sources|history of|release date|gdp|inflation|"
+    r"aaj ka mausam|khabar|samachar)\b)",
     re.I,
 )
 
@@ -45,9 +44,14 @@ _IMAGE_UNDERSTAND_PATTERNS = re.compile(
     re.I,
 )
 
-_FILE_PATTERNS = re.compile(
-    r"\b(pdf|docx|word doc|xlsx|excel|spreadsheet|csv|json file|read file|write file|create file|"
-    r"export to|save as|summarize document|extract from|convert to pdf|report file)\b",
+_UPLOADED_FILE_REFERENCE_PATTERNS = re.compile(
+    r"\b(?:uploaded|attached|provided)\s+(?:file|document|pdf|docx|spreadsheet|csv)\b",
+    re.I,
+)
+
+_FILE_OUTPUT_PATTERNS = re.compile(
+    r"\b(?:create|write|generate|export|save|convert)\b.{0,50}\b"
+    r"(?:file|pdf|docx|word doc|xlsx|excel|spreadsheet|csv|report)\b",
     re.I,
 )
 
@@ -58,9 +62,32 @@ _AUTOMATION_PATTERNS = re.compile(
 )
 
 _TOOL_SPECIFIC_FACTUAL = re.compile(
-    r"\b(weather|forecast|temperature|mausam|news|khabar|headlines|exchange rate|currency|usd|inr|eur|map|coordinates|latitude|longitude|distance)\b",
+    r"\b(weather|forecast|mausam|news|khabar|headlines|exchange rate|currency|usd|inr|eur|map|coordinates|latitude|longitude|distance)\b",
     re.I,
 )
+
+_CREATIVE_WRITING_PATTERNS = re.compile(
+    r"\b(brainstorm|creative writing|write a story|write a poem|draft an essay|"
+    r"write an essay|marketing copy|tagline|slogan|fiction|poem|story ideas|"
+    r"brainstorm ideas|creative ideas)\b",
+    re.I,
+)
+
+
+def temperature_for_query(text: str, intent: RouteIntent | None = None) -> float:
+    """Choose a conservative temperature for reasoning and a warmer one for creative writing."""
+    if intent in {RouteIntent.CODE, RouteIntent.MATH, RouteIntent.RESEARCH}:
+        return 0.3
+    if (
+        _CODE_PATTERNS.search(text)
+        or _MATH_PATTERNS.search(text)
+        or _RESEARCH_PATTERNS.search(text)
+    ):
+        return 0.3
+    if _CREATIVE_WRITING_PATTERNS.search(text):
+        return 0.65
+    return 0.3
+
 
 _EMERGENCY_PATTERNS = re.compile(
     r"\b(medical emergency|urgent medical help|need an ambulance|life[- ]threatening|"
@@ -116,6 +143,7 @@ class IntentRouter:
             and decision.confidence < 0.72
             and len(text.split()) >= 5
             and not decision.is_critical
+            and decision.primary_intent != RouteIntent.CHAT
         ):
             try:
                 refined = await self._llm_refine(text, decision)
@@ -139,6 +167,7 @@ class IntentRouter:
 
         has_image_att = any(a.kind == "image" for a in attachments)
         has_file_att = any(a.kind == "file" for a in attachments)
+        has_uploaded_file_reference = bool(_UPLOADED_FILE_REFERENCE_PATTERNS.search(text))
 
         if has_image_att:
             scores[RouteIntent.IMAGE] += 3.0
@@ -150,17 +179,19 @@ class IntentRouter:
         if _IMAGE_GEN_PATTERNS.search(text):
             scores[RouteIntent.IMAGE] += 3.2
             recommended_tools.append("image_generate")
-        elif _IMAGE_UNDERSTAND_PATTERNS.search(text):
+        elif has_image_att and _IMAGE_UNDERSTAND_PATTERNS.search(text):
             scores[RouteIntent.IMAGE] += 2.2
             if "image_understand" not in recommended_tools:
                 recommended_tools.append("image_understand")
 
-        if _FILE_PATTERNS.search(text):
+        if has_uploaded_file_reference:
             scores[RouteIntent.FILE] += 2.6
-            if "read" in text.lower() or "summarize" in text.lower() or "extract" in text.lower():
+            if has_file_att and re.search(r"\b(read|summarize|extract|analyze)\b", text, re.I):
                 recommended_tools.append("file_reader")
-            if any(w in text.lower() for w in ("write", "create", "save", "export", "generate", "convert")):
-                recommended_tools.append("file_writer")
+
+        if _FILE_OUTPUT_PATTERNS.search(text):
+            scores[RouteIntent.FILE] += 2.6
+            recommended_tools.append("file_writer")
 
         if _MATH_PATTERNS.search(text):
             scores[RouteIntent.MATH] += 2.7
@@ -170,11 +201,9 @@ class IntentRouter:
             scores[RouteIntent.CODE] += 2.5
             recommended_tools.append("python_sandbox")
 
-        if _RESEARCH_PATTERNS.search(text) or text.strip().endswith("?"):
-            research_boost = 2.4 if _RESEARCH_PATTERNS.search(text) else 0.9
-            scores[RouteIntent.RESEARCH] += research_boost
-            if research_boost >= 2.0:
-                recommended_tools.extend(["web_search", "web_read"])
+        if _RESEARCH_PATTERNS.search(text):
+            scores[RouteIntent.RESEARCH] += 2.4
+            recommended_tools.extend(["web_search", "web_read"])
 
         if _TOOL_SPECIFIC_FACTUAL.search(text):
             scores[RouteIntent.RESEARCH] += 1.6
@@ -220,12 +249,8 @@ class IntentRouter:
         elif force_verify is not None:
             needs_verification = force_verify
         else:
-            needs_verification = top_intent in {RouteIntent.RESEARCH, RouteIntent.AUTOMATION} or (
-                top_intent == RouteIntent.CHAT and "?" in text and len(text.split()) >= 4
-            ) or confidence < 0.72
+            needs_verification = top_intent in {RouteIntent.RESEARCH, RouteIntent.AUTOMATION}
 
-        if confidence < 0.72 and "?" in text:
-            recommended_tools.extend(["web_search", "web_read"])
         if is_critical:
             recommended_tools = [name for name in recommended_tools if name == "math_solver"]
 
