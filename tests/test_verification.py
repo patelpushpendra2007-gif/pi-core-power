@@ -122,6 +122,23 @@ async def test_low_confidence_unverified_claim_enforces_im_not_sure(isolated_con
     assert report.uncertain is True
 
 
+async def test_low_confidence_without_web_crosscheck_does_not_add_uncertainty_prefix(isolated_config) -> None:
+    brain = BrainManager(isolated_config)
+    registry = build_default_registry(isolated_config, brain)
+    verifier = VerificationEngine(isolated_config, brain=None, tools=registry)
+
+    final_ans, report = await verifier.verify(
+        user_query="What was Zorgon Corp revenue in 2029?",
+        draft_answer="Zorgon Corp generated 500 million dollars in 2029.",
+        enable_web_crosscheck=False,
+    )
+
+    assert final_ans.startswith("Zorgon Corp generated")
+    assert "i'm not sure" not in final_ans.lower()
+    assert report.confidence_band == "low"
+    assert report.uncertain is True
+
+
 async def test_high_confidence_verified_claim(isolated_config) -> None:
     brain = BrainManager(isolated_config)
     registry = build_default_registry(isolated_config, brain)

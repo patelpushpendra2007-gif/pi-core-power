@@ -1835,8 +1835,14 @@ function updatePreview(path, content, kind = "") {
 
 function renderMarkdown(markdown, copyButtons = true) {
   const inline = (text) => {
+    const mathExpressions = [];
+    const protectedText = text.replace(/\$\$[\s\S]+?\$\$|\$(?!\$)[^$\r\n]+?\$/g, (math) => {
+      const marker = `\u0000MATH${mathExpressions.length}\u0000`;
+      mathExpressions.push(math);
+      return marker;
+    });
     const codeSpans = [];
-    let safe = escapeHtml(text).replace(/`([^`]+)`/g, (_match, code) => {
+    let safe = escapeHtml(protectedText).replace(/`([^`]+)`/g, (_match, code) => {
       const marker = `\u0000${codeSpans.length}\u0000`;
       codeSpans.push(`<code>${code}</code>`);
       return marker;
@@ -1844,7 +1850,9 @@ function renderMarkdown(markdown, copyButtons = true) {
     safe = safe
       .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
       .replace(/\*([^*]+)\*/g, "<em>$1</em>");
-    return safe.replace(/\u0000(\d+)\u0000/g, (_match, index) => codeSpans[Number(index)]);
+    safe = safe.replace(/\u0000(\d+)\u0000/g, (_match, index) => codeSpans[Number(index)]);
+    return safe.replace(/\u0000MATH(\d+)\u0000/g, (_match, index) =>
+      escapeHtml(mathExpressions[Number(index)]));
   };
   const lines = String(markdown).split(/\r?\n/);
   const output = [];
@@ -1863,6 +1871,16 @@ function renderMarkdown(markdown, copyButtons = true) {
 
   for (let index = 0; index < lines.length;) {
     const line = lines[index];
+    if (/^\s*\$\$\s*$/.test(line)) {
+      let end = index + 1;
+      while (end < lines.length && !/^\s*\$\$\s*$/.test(lines[end])) end += 1;
+      if (end < lines.length) {
+        const expression = lines.slice(index, end + 1).join("\n");
+        output.push(`<div class="math-block">${escapeHtml(expression)}</div>`);
+        index = end + 1;
+        continue;
+      }
+    }
     if (!line.trim()) {
       index += 1;
       continue;
@@ -2243,14 +2261,14 @@ function appendAssistantResponse(resp) {
     : "";
   row.innerHTML = `${thoughtHtml}<div class="msg-bubble markdown-body">${renderMarkdown(resp.answer)}</div>${metaHtml}${detailsHtml}`;
   el("chatFeed").appendChild(row);
-  const message = row.querySelector(".markdown-body");
-  if (typeof window.renderMathInElement === "function" && message) {
-    window.renderMathInElement(message, {
+  const messageElement = row.querySelector(".markdown-body");
+  if (typeof window.renderMathInElement === "function" && messageElement) {
+    window.renderMathInElement(messageElement, {
       delimiters: [
         { left: "$$", right: "$$", display: true },
         { left: "$", right: "$", display: false },
       ],
-      ignoredTags: ["script", "noscript", "style", "textarea", "pre", "code"],
+      throwOnError: false,
     });
   }
   el("chatFeed").scrollTop = el("chatFeed").scrollHeight;

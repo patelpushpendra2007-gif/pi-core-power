@@ -151,7 +151,7 @@ class VerificationEngine:
 
         has_unverified_claims = any(check.status != "verified" for check in claim_checks)
         uncertain = band == "low" or has_unverified_claims or "i'm not sure" in current_answer.lower()
-        if uncertain and "i'm not sure" not in current_answer.lower():
+        if enable_web_crosscheck and uncertain and "i'm not sure" not in current_answer.lower():
             prefix = localized_uncertainty_prefix(lang_code)
             current_answer = f"{prefix}\n\n{current_answer}"
 
