@@ -67,9 +67,9 @@ _TOOL_SPECIFIC_FACTUAL = re.compile(
 )
 
 _CREATIVE_WRITING_PATTERNS = re.compile(
-    r"\b(brainstorm|creative writing|write a story|write a poem|draft an essay|"
-    r"write an essay|marketing copy|tagline|slogan|fiction|poem|story ideas|"
-    r"brainstorm ideas|creative ideas)\b",
+    r"\b(brainstorm(?:ing)?|write|writing|draft|compose|creative|story|poem|essay|"
+    r"marketing copy|tagline|slogan|fiction|kahani|kavita|likho|likhna)\b|"
+    r"(?:कहानी|कविता|लेख|लिखो|लिखें)",
     re.I,
 )
 

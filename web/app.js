@@ -1843,7 +1843,7 @@ function renderMarkdown(markdown, copyButtons = true) {
     });
     safe = safe
       .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-      .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "<em>$1</em>");
+      .replace(/\*([^*]+)\*/g, "<em>$1</em>");
     return safe.replace(/\u0000(\d+)\u0000/g, (_match, index) => codeSpans[Number(index)]);
   };
   const lines = String(markdown).split(/\r?\n/);

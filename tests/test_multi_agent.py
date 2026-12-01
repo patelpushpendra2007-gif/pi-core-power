@@ -46,7 +46,7 @@ async def test_multi_agent_collaboration_and_sandbox_verification(isolated_confi
             return {"query": "sum of squares 1 to 5"}
         if "coder agent" in sp:
             return {"code": "vals = [i*i for i in range(1, 6)]\nprint('squares_sum=', sum(vals))"}
-        if "critic agent" in sp:
+        if "silent final-quality critic" in sp:
             return {
                 "approved": True,
                 "feedback": "Verified sandbox result squares_sum=55 matches formula.",
