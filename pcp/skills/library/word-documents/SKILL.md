@@ -3,7 +3,7 @@ name: word-documents
 description: Create or edit Word documents.
 metadata:
   category: documents
-  keywords: "word document, docx, .docx, resume, cover letter"
+  keywords: "word document, docx, .docx"
 ---
 
 1. Ask who reads it and what they must do after reading, unless that is clear.
