@@ -197,15 +197,19 @@ class WebReadTool(BaseTool):
         try:
             async with httpx.AsyncClient(
                 timeout=timeout,
-                follow_redirects=True,
                 headers={"User-Agent": "PiCorePower/6.1 (+https://localhost/pcp)"},
             ) as client:
                 resp = await client.get(url)
+                for _hop in range(5):
+                    if not resp.is_redirect or resp.next_request is None:
+                        break
+                    # Check each hop before it is requested, not after.
+                    ok_next, reason_next = is_safe_public_url(str(resp.next_request.url))
+                    if not ok_next:
+                        return ToolResult(success=False, error=f"Redirect blocked: {reason_next}")
+                    resp = await client.send(resp.next_request)
                 resp.raise_for_status()
                 final_url = str(resp.url)
-                ok_final, reason_final = is_safe_public_url(final_url)
-                if not ok_final:
-                    return ToolResult(success=False, error=f"Redirect blocked: {reason_final}")
                 content_type = resp.headers.get("content-type", "")
                 raw_html = resp.text
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+import logging
 from typing import TYPE_CHECKING
 
 from pcp.agents.base import SharedTaskState
@@ -18,6 +19,9 @@ if TYPE_CHECKING:
     from pcp.brain.manager import BrainManager
     from pcp.config.loader import PCPConfig
     from pcp.tools.registry import ToolRegistry
+
+
+logger = logging.getLogger(__name__)
 
 
 class MultiAgentCoordinator:
@@ -118,6 +122,7 @@ class MultiAgentCoordinator:
         extended_thinking: bool = False,
         response_style: str = "normal",
     ) -> None:
+        provider_error = ""
         evidence = "\n\n".join(state.research_notes + state.code_outputs).strip()
         if self.brain is not None and self.brain.has_configured_provider():
             try:
@@ -153,8 +158,9 @@ class MultiAgentCoordinator:
                 state.internal_thinking = resp.thinking
                 state.draft_answer = resp.content.strip()
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.exception("The final answer could not be written")
+                provider_error = f"LLM API request failed: {exc}"
 
         # Structured deterministic synthesis if no cloud LLM key is configured
         sections: list[str] = []
@@ -162,6 +168,8 @@ class MultiAgentCoordinator:
             sections.append("### Execution & Computation Results\n" + "\n\n".join(state.code_outputs))
         if state.research_notes:
             sections.append("### Research Findings\n" + "\n\n".join(state.research_notes)[:3000])
+        if provider_error:
+            sections.insert(0, provider_error)
         if not sections:
             sections.append(
                 "Multi-agent plan prepared, but no cloud LLM API key is configured for natural-language synthesis. "

@@ -6,6 +6,9 @@ import asyncio
 import difflib
 import hashlib
 import re
+import shlex
+import shutil
+import sys
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -202,12 +205,13 @@ class CodeWorkflowService:
         }
 
     async def run_tests(self) -> dict[str, Any]:
-        python_path = self.config.root_dir / ".venv" / "Scripts" / "python.exe"
-        if not python_path.is_file():
-            raise RuntimeError(f"Project virtual-environment Python was not found: {python_path}")
-        root = str(self.config.root_dir).replace("'", "''")
-        executable = str(python_path).replace("'", "''")
-        command = f"Push-Location '{root}'; & '{executable}' -m pytest -q; Pop-Location"
+        root = self.workspace.root
+        candidates = (root / ".venv" / "Scripts" / "python.exe", root / ".venv" / "bin" / "python")
+        python = str(next((path for path in candidates if path.is_file()), sys.executable))
+        if sys.platform == "win32" or shutil.which("pwsh"):
+            command = "& '" + python.replace("'", "''") + "' -m pytest -q"
+        else:
+            command = f"{shlex.quote(python)} -m pytest -q"
         return await self.command_executor.execute(command)
 
 

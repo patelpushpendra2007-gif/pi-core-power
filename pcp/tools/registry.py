@@ -14,9 +14,11 @@ from typing import Any
 
 from pcp.brain.manager import BrainManager
 from pcp.config.loader import PCPConfig
+from pcp.core.access import tool_allowed
 from pcp.core.types import ToolCallTrace
 from pcp.tools.api_connector import APIConnectorTool
 from pcp.tools.base import BaseTool, ToolResult
+from pcp.tools.ctf_tools import CTFDecodeTool, CTFRSATool, FileTriageTool, HashIdentifyTool
 from pcp.tools.web_tools import WebReadTool, WebSearchTool
 
 _EXTERNAL_TOOL_TIMEOUT_SECONDS = 3.0
@@ -35,11 +37,18 @@ class ToolRegistry:
     def register(self, tool: BaseTool) -> None:
         self._tools[tool.name] = tool
 
+    def unregister(self, name: str) -> None:
+        self._tools.pop(name, None)
+
     def get(self, name: str) -> BaseTool | None:
         return self._tools.get(name)
 
     def list_tools(self) -> list[dict[str, Any]]:
         return [tool.spec() for tool in self._tools.values()]
+
+    def available_tools(self) -> list[dict[str, Any]]:
+        """Tools the current caller may use."""
+        return [tool.spec() for tool in self._tools.values() if tool_allowed(tool.category)]
 
     def tool_names(self) -> list[str]:
         return list(self._tools.keys())
@@ -57,6 +66,10 @@ class ToolRegistry:
                 duration_ms=int((time.perf_counter() - start) * 1000),
             )
             return res, trace
+
+        if not tool_allowed(tool.category):
+            res = ToolResult(success=False, error=f"Tool '{name}' is only available to the signed-in owner.")
+            return res, self._make_trace(name, kwargs, res, 0)
 
         cache_key = self._cache_key(name, kwargs) if name in _CACHEABLE_TOOLS else None
         if cache_key is not None:
@@ -197,6 +210,10 @@ def build_default_registry(
         WorkspaceWriteFileTool(workspace_service),
         WorkspacePatchFileTool(workspace_service),
         WorkspaceTerminalTool(terminal_executor),
+        CTFDecodeTool(),
+        CTFRSATool(),
+        HashIdentifyTool(),
+        FileTriageTool(workspace_service),
     ]
 
     if not os.environ.get("VERCEL"):

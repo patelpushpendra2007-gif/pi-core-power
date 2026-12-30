@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import shutil
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -12,26 +11,27 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from pcp import __app_name__, __version__
+from pcp.api.security import OWNER_COOKIE, SESSION_SECONDS, AccessPolicy, SecurityMiddleware, cookie_header
+from pcp.core.access import current_access
 from pcp.core.language import list_supported_languages
 from pcp.core.orchestrator import PCPOrchestrator
 from pcp.core.types import Attachment, PCPResponse
 
 
 class ChatRequest(BaseModel):
-    message: str
+    message: str = Field(max_length=200_000)
     session_id: str = "default"
     user_id: str = "default"
     preferred_language: str | None = None
     multi_agent: bool = True
     verify: bool | None = None
     skip_clarification: bool = False
-    mode: Literal["critical", "balanced", "deep"] = "deep"
+    mode: Literal["critical", "balanced", "deep", "code", "ctf"] = "deep"
     extended_thinking: bool = False
     response_style: Literal["normal", "concise", "explanatory", "formal", "hinglish_peer"] = "normal"
     project_id: str | None = None
@@ -42,6 +42,18 @@ class ModelSwitchRequest(BaseModel):
     provider: str
     model: str | None = None
     persist: bool = True
+
+
+class LoginRequest(BaseModel):
+    token: str = Field(max_length=512)
+
+
+class PresetRequest(BaseModel):
+    preset: Literal["best", "balanced", "fast"]
+
+
+class ToggleRequest(BaseModel):
+    enabled: bool
 
 
 class MemorySaveRequest(BaseModel):
@@ -104,6 +116,37 @@ class CompactRequest(BaseModel):
     language: str = "en"
 
 
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+
+
+def _scope_chat(req: ChatRequest) -> ChatRequest:
+    """Give each visitor their own history and refuse the parts of chat that need the owner."""
+    access = current_access()
+    if access.owner:
+        return req
+    if req.attachments or req.project_id:
+        raise HTTPException(status_code=403, detail="Attachments and projects are only available to the owner.")
+    if len(req.message) > 20_000:
+        raise HTTPException(status_code=413, detail="Visitors can send up to 20,000 characters in a message.")
+    guest = f"guest:{access.guest_id}"
+    return req.model_copy(update={"user_id": guest, "session_id": f"{guest}:{req.session_id[:64]}"})
+
+
+def _save_upload(file: UploadFile, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    written = 0
+    try:
+        with dest.open("wb") as out:
+            while chunk := file.file.read(1024 * 1024):
+                written += len(chunk)
+                if written > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="Files can be up to 25 MB.")
+                out.write(chunk)
+    except HTTPException:
+        dest.unlink(missing_ok=True)
+        raise
+
+
 def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
     pcp_engine = orchestrator or PCPOrchestrator()
 
@@ -116,14 +159,32 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
             await pcp_engine.mcp.close()
 
     app = FastAPI(title=__app_name__, version=__version__, lifespan=lifespan)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    policy = AccessPolicy()
+    # No CORS headers: the Web Studio is served from this origin, and no other site should call the API.
+    app.add_middleware(SecurityMiddleware, policy=policy)
     app.state.pcp = pcp_engine
+
+    @app.post("/api/auth/login")
+    async def login(req: LoginRequest) -> JSONResponse:
+        if not policy.token:
+            raise HTTPException(status_code=400, detail="The owner has not set PCP_ACCESS_TOKEN on this server.")
+        if not policy.valid_token(req.token.strip()):
+            raise HTTPException(status_code=401, detail="That access token is not correct.")
+        cookie = cookie_header(OWNER_COOKIE, policy.make_session(), SESSION_SECONDS, policy.hosted)
+        return JSONResponse({"owner": True}, headers={"set-cookie": cookie})
+
+    @app.post("/api/auth/logout")
+    async def logout() -> JSONResponse:
+        return JSONResponse({"owner": False}, headers={"set-cookie": cookie_header(OWNER_COOKIE, "", 0, policy.hosted)})
+
+    @app.get("/api/auth/status")
+    async def auth_status() -> dict[str, Any]:
+        return {
+            "owner": current_access().owner,
+            "login_available": bool(policy.token),
+            "guest_chat": policy.guest_chat,
+            "hosted": policy.hosted,
+        }
 
     web_dir = pcp_engine.config.root_dir / "web"
     if web_dir.exists():
@@ -164,7 +225,45 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
 
     @app.get("/api/tools")
     async def get_tools() -> dict[str, Any]:
-        return {"tools": pcp_engine.tools.list_tools()}
+        return {"tools": pcp_engine.tools.available_tools()}
+
+    @app.get("/api/skills")
+    async def get_skills() -> dict[str, Any]:
+        errors = pcp_engine.skills.errors if current_access().owner else []
+        return {"skills": pcp_engine.skills.list(), "errors": errors}
+
+    @app.get("/api/skills/{name}")
+    async def get_skill(name: str) -> dict[str, Any]:
+        skill = pcp_engine.skills.get(name)
+        if skill is None:
+            raise HTTPException(status_code=404, detail="Skill not found.")
+        return {**skill.summary(True), "body": skill.body}
+
+    @app.post("/api/skills/reload")
+    async def reload_skills() -> dict[str, Any]:
+        await asyncio.to_thread(pcp_engine.skills.reload)
+        return await get_skills()
+
+    @app.post("/api/skills/{name}")
+    async def toggle_skill(name: str, req: ToggleRequest) -> dict[str, Any]:
+        try:
+            return {"skill": pcp_engine.skills.set_enabled(name, req.enabled)}
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/extensions")
+    async def get_extensions() -> dict[str, Any]:
+        pcp_engine.plugins.discover()
+        return {"plugins": pcp_engine.plugins.list()}
+
+    @app.post("/api/extensions/{name}")
+    async def toggle_extension(name: str, req: ToggleRequest) -> dict[str, Any]:
+        try:
+            return {"plugin": pcp_engine.plugins.set_enabled(name, req.enabled)}
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/config/model")
     async def get_model_config() -> dict[str, Any]:
@@ -178,8 +277,23 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.post("/api/config/preset")
+    async def switch_preset(req: PresetRequest) -> dict[str, Any]:
+        return {"switched": pcp_engine.brain.switch_preset(req.preset), "status": pcp_engine.brain.list_status()}
+
+    @app.post("/api/config/models/{provider}/discover")
+    async def discover_models(provider: str) -> dict[str, Any]:
+        try:
+            names = await pcp_engine.brain.discover_models(provider)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"{provider} did not return its model list.") from exc
+        return {"models": names, "status": pcp_engine.brain.list_status()}
+
     @app.post("/api/chat")
     async def chat(req: ChatRequest) -> dict[str, Any]:
+        req = _scope_chat(req)
         try:
             resp = await pcp_engine.handle_message(
                 text=req.message,
@@ -201,6 +315,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
 
     @app.post("/api/chat/stream")
     async def chat_stream(req: ChatRequest) -> StreamingResponse:
+        req = _scope_chat(req)
         if req.project_id:
             try:
                 pcp_engine.projects.get_project(req.project_id)
@@ -518,11 +633,9 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
     @app.post("/api/files/upload")
     async def upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
         uploads_dir = pcp_engine.config.resolve_path(pcp_engine.config.settings.system.uploads_dir)
-        uploads_dir.mkdir(parents=True, exist_ok=True)
         safe_name = f"{str(uuid4())[:6]}_{Path(file.filename or 'upload.bin').name}"
         dest = uploads_dir / safe_name
-        with dest.open("wb") as out:
-            shutil.copyfileobj(file.file, out)
+        await asyncio.to_thread(_save_upload, file, dest)
 
         ext = dest.suffix.lower()
         kind = "image" if ext in {".png", ".jpg", ".jpeg", ".webp", ".gif"} else (
@@ -559,10 +672,8 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
     @app.post("/api/voice/transcribe")
     async def voice_transcribe(file: UploadFile = File(...), language: str = Form("auto")) -> dict[str, Any]:
         uploads_dir = pcp_engine.config.resolve_path(pcp_engine.config.settings.system.uploads_dir)
-        uploads_dir.mkdir(parents=True, exist_ok=True)
         dest = uploads_dir / f"voice_{str(uuid4())[:6]}_{Path(file.filename or 'audio.webm').name}"
-        with dest.open("wb") as out:
-            shutil.copyfileobj(file.file, out)
+        await asyncio.to_thread(_save_upload, file, dest)
         lang_arg = None if language == "auto" else language
         res, _ = await pcp_engine.tools.invoke("voice_stt", audio_path=str(dest), language=lang_arg)
         if not res.success:

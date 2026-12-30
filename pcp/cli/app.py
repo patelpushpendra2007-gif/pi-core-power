@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import typer
 import uvicorn
@@ -14,11 +14,17 @@ from rich.panel import Panel
 from rich.table import Table
 
 from pcp import __app_name__, __version__
+from pcp.config.loader import load_config
 from pcp.core.language import list_supported_languages
 from pcp.core.orchestrator import PCPOrchestrator
 from pcp.core.types import Attachment, PCPResponse
+from pcp.extensions.plugins import create_plugin, install_plugin
 
 app = typer.Typer(name="pcp", help="Pi Core Power 6.1 (PCP 6.1) CLI & Web Server", no_args_is_help=False)
+plugin_app = typer.Typer(help="Manage plugins", no_args_is_help=True)
+kilo_app = typer.Typer(help="Use PCP with Kilo Code", no_args_is_help=True)
+app.add_typer(plugin_app, name="plugin")
+app.add_typer(kilo_app, name="kilo")
 console = Console()
 
 
@@ -52,6 +58,7 @@ def chat(
     team_mode = multi_agent
     force_verify: bool | None = None
     pref_lang = language
+    mode = "balanced"
 
     while True:
         try:
@@ -69,7 +76,10 @@ def chat(
 
         if user_input == "/help":
             console.print(
-                "/model <gemini|claude|openai|local> [model] — Switch LLM\n"
+                "/model <gemini|claude|openai|kilo|local> [model] — Switch LLM\n"
+                "/best, /balanced, /fast — Pick a model tier\n"
+                "/code, /ctf, /chat — Coding agent, CTF solver, or normal chat\n"
+                "/skills — List skills; /<skill-name> <request> runs one\n"
                 "/team — Toggle Multi-Agent Mode\n"
                 "/verify — Cycle verification (auto/on/off)\n"
                 "/lang <code> — Set language (hi, hinglish, en, auto)\n"
@@ -92,6 +102,21 @@ def chat(
                     console.print(f"[green]Switched active Brain to {res['provider']}:{res['model']}[/green]")
                 except ValueError as exc:
                     console.print(f"[red]{exc}[/red]")
+            continue
+
+        if user_input in ("/best", "/balanced", "/fast"):
+            res = pcp_engine.brain.switch_preset(user_input[1:])
+            console.print(f"[green]Using {res['provider']}:{res['model']}[/green]")
+            continue
+
+        if user_input in ("/code", "/ctf", "/chat"):
+            mode = "balanced" if user_input == "/chat" else user_input[1:]
+            console.print(f"[cyan]Mode: {mode}[/cyan]")
+            continue
+
+        if user_input == "/skills":
+            for row in pcp_engine.skills.list():
+                console.print(f"  /{row['name']}  [dim]{row['description']}[/dim]")
             continue
 
         if user_input == "/team":
@@ -156,13 +181,15 @@ def chat(
             continue
 
         resp = asyncio.run(
-            pcp_engine.handle_message(
+            _handle(
+                pcp_engine,
                 text=user_input,
                 session_id=session,
                 attachments=pending_attachments,
                 preferred_language=pref_lang,
                 force_multi_agent=team_mode,
                 force_verify=force_verify,
+                mode=mode,
             )
         )
         pending_attachments.clear()
@@ -174,14 +201,17 @@ def ask(
     prompt: str = typer.Argument(..., help="Prompt to send to PCP 6.1"),
     team: bool = typer.Option(False, "--team", "-t", help="Use Multi-Agent Mode"),
     verify: bool = typer.Option(False, "--verify", "-v", help="Force Verification Engine"),
+    mode: str = typer.Option("balanced", "--mode", "-m", help="critical, balanced, deep, code or ctf"),
 ) -> None:
     """Run a single prompt through PCP 6.1 and exit."""
     pcp_engine = PCPOrchestrator()
     resp = asyncio.run(
-        pcp_engine.handle_message(
+        _handle(
+            pcp_engine,
             text=prompt,
             force_multi_agent=team,
             force_verify=True if verify else None,
+            mode=mode,
         )
     )
     _render_response(resp, pcp_engine)
@@ -212,6 +242,129 @@ def doctor() -> None:
     table.add_row("Supported Languages", str(len(list_supported_languages())))
     table.add_row("ChromaDB Memories", str(len(pcp_engine.memory.long_term.list_memories())))
     console.print(table)
+
+
+@app.command()
+def skills() -> None:
+    """List the skills that PCP can use. Type /skill-name in chat to run one."""
+    engine = PCPOrchestrator()
+    table = Table(title="Skills")
+    for column in ("Name", "Category", "On", "Description"):
+        table.add_column(column)
+    for row in engine.skills.list():
+        table.add_row(row["name"], row["category"], "yes" if row["enabled"] else "no", row["description"])
+    console.print(table)
+    for error in engine.skills.errors:
+        console.print(f"[red]{error}[/red]")
+
+
+@app.command()
+def mcp(
+    workspace: Optional[Path] = typer.Option(None, "--workspace", help="Project folder that file tools may read"),
+) -> None:
+    """Offer PCP's skills and CTF tools to editors such as Kilo Code, over MCP (stdio)."""
+    from pcp.mcp_server import run
+
+    run(workspace)
+
+
+@kilo_app.command("setup")
+def kilo_setup(project: Path = typer.Argument(Path("."), help="The project you open in Kilo Code")) -> None:
+    """Add PCP's skills and MCP server to a project that you use with Kilo Code."""
+    from pcp.extensions.kilo import setup_project
+
+    try:
+        for line in setup_project(project):
+            console.print(line, markup=False)
+    except ValueError as exc:
+        _fail(str(exc))
+
+
+def _plugins_dir() -> Path:
+    config = load_config()
+    return config.resolve_path(config.settings.system.plugins_dir)
+
+
+def _fail(message: str) -> None:
+    console.print(message, style="red", markup=False)
+    raise typer.Exit(1)
+
+
+@plugin_app.command("list")
+def plugin_list() -> None:
+    """Show installed plugins."""
+    table = Table(title="Plugins")
+    for column in ("Name", "Version", "On", "Runs code", "Description"):
+        table.add_column(column)
+    for row in PCPOrchestrator().plugins.list():
+        table.add_row(row["name"], row["version"], "yes" if row["enabled"] else "no",
+                      "yes" if row["runs_code"] else "no", row["error"] or row["description"])
+    console.print(table)
+
+
+@plugin_app.command("new")
+def plugin_new(name: str) -> None:
+    """Create a small working plugin to start from."""
+    try:
+        console.print(f"Created {create_plugin(name, _plugins_dir())}. Turn it on with: pcp plugin enable {name}")
+    except ValueError as exc:
+        _fail(str(exc))
+
+
+@plugin_app.command("install")
+def plugin_install(folder: Path) -> None:
+    """Copy a plugin folder from this computer. It stays off until you enable it."""
+    try:
+        manifest = install_plugin(folder.expanduser().resolve(), _plugins_dir())
+    except ValueError as exc:
+        _fail(str(exc))
+        return
+    console.print(f"Installed {manifest.name} {manifest.version}. Read its code, then: pcp plugin enable {manifest.name}")
+
+
+@plugin_app.command("enable")
+def plugin_enable(name: str) -> None:
+    """Turn a plugin on. Its code runs with the same rights as PCP."""
+    _toggle_plugin(name, True)
+
+
+@plugin_app.command("disable")
+def plugin_disable(name: str) -> None:
+    """Turn a plugin off."""
+    _toggle_plugin(name, False)
+
+
+def _toggle_plugin(name: str, enabled: bool) -> None:
+    try:
+        PCPOrchestrator().plugins.set_enabled(name, enabled)
+    except (ValueError, RuntimeError) as exc:
+        _fail(str(exc))
+    console.print(f"{name} is {'on' if enabled else 'off'}.")
+
+
+async def _handle(engine: PCPOrchestrator, **request: Any) -> PCPResponse:
+    """Send one message, and ask here before the agent runs a command that is not read-only."""
+
+    async def ask_first(event: dict[str, Any]) -> None:
+        approval = event["approval"]
+        console.print("The agent wants to run:", style="yellow")
+        console.print(approval.get("command") or approval, markup=False)
+        try:
+            reply = await asyncio.to_thread(console.input, "Run it? (y/n): ")
+        except EOFError:
+            reply = "n"
+        approved = reply.strip().lower() in ("y", "yes", "haan")
+        decide = engine.mcp.decide_approval if event["event"] == "mcp_approval" else engine.command_executor.decide
+        await decide(approval["approval_id"], approved)
+
+    async def show_step(event: dict[str, Any]) -> None:
+        task = event.get("task") or {}
+        if event.get("event") == "task_update" and task.get("status") == "running":
+            console.print(f"  {task['task']}", style="dim", markup=False)
+
+    engine.command_executor.set_approval_event_callback(ask_first)
+    engine.mcp.set_approval_callback(ask_first)
+    return await engine.handle_message(**request, on_event=show_step)
 
 
 def _render_response(resp: PCPResponse, pcp_engine: PCPOrchestrator) -> None:

@@ -24,12 +24,19 @@
         </div>
       </div>
 
-      <section class="control-group">
+      <section class="control-group" data-owner>
+        <span class="group-label" id="presetLabel">Quick choice</span>
+        <div class="preset-row" role="group" aria-labelledby="presetLabel">
+          <button type="button" class="btn-secondary" data-preset="best">Best</button>
+          <button type="button" class="btn-secondary" data-preset="balanced">Balanced</button>
+          <button type="button" class="btn-secondary" data-preset="fast">Fast</button>
+        </div>
         <label for="providerSelect">Brain Provider</label>
         <select id="providerSelect"></select>
         <label for="modelSelect">Active Model</label>
         <select id="modelSelect"></select>
         <button id="switchModelBtn" class="btn-secondary">Switch Model</button>
+        <button id="discoverModelsBtn" class="btn-ghost">Check for new models</button>
         <div id="providerStatus" class="status-pill">Loading...</div>
       </section>
 
@@ -43,8 +50,10 @@
           <option value="critical">Critical / Instant</option>
           <option value="balanced">Balanced</option>
           <option value="deep" selected>Deep Pro</option>
+          <option value="code">Coding Agent</option>
+          <option value="ctf">CTF Solver</option>
         </select>
-        <div id="responseModeHint" class="status-pill">Gemini 2.5 Pro with Planner, Researcher, Coder, Critic, and full verification.</div>
+        <div id="responseModeHint" class="status-pill">Your chosen model with a silent Critic review and full verification.</div>
         <label for="responseStyleSelect">Writing Style</label>
         <select id="responseStyleSelect">
           <option value="normal">Normal</option>
@@ -63,7 +72,7 @@
         </label>
       </section>
 
-      <section class="control-group project-manager">
+      <section class="control-group project-manager" data-owner>
         <label for="projectSelect">Project</label>
         <select id="projectSelect"><option value="">No project</option></select>
         <div class="inline-controls">
@@ -78,8 +87,11 @@
       </section>
 
       <section class="sidebar-actions">
-        <button id="openMemoryBtn" class="btn-ghost">Memory Vault (ChromaDB)</button>
+        <button id="openMemoryBtn" class="btn-ghost" data-owner>Memory Vault (ChromaDB)</button>
         <button id="openToolsBtn" class="btn-ghost">Plugin Tools (<span id="toolsCount">0</span>)</button>
+        <button id="openSkillsBtn" class="btn-ghost">Skills</button>
+        <button id="openExtensionsBtn" class="btn-ghost" data-owner>Plugins &amp; Extensions</button>
+        <button id="authBtn" class="btn-ghost hidden">Owner sign-in</button>
         <button id="newChatBtn" class="btn-ghost">New Session</button>
       </section>
 
@@ -170,7 +182,7 @@
 
       <footer class="composer">
         <input type="file" id="fileInput" hidden />
-        <button id="attachBtn" class="icon-btn" title="Attach PDF, DOCX, XLSX, CSV, Image, or Audio">📎</button>
+        <button id="attachBtn" class="icon-btn" data-owner title="Attach PDF, DOCX, XLSX, CSV, Image, or Audio">📎</button>
         <button id="micBtn" class="icon-btn" title="Voice Input (Browser Speech-to-Text)">🎤</button>
         <button id="liveVoiceBtn" class="live-voice-btn" type="button" aria-pressed="false" title="Start hands-free Live Voice HUD">Live Voice</button>
         <textarea id="promptInput" rows="1" placeholder="Ask PCP 6.1 anything (Hindi, Hinglish, English...) — Shift+Enter for newline"></textarea>
@@ -191,7 +203,7 @@
         <h3>Implementation Plan</h3>
         <div id="taskChecklist" class="task-checklist"><p class="muted">No active plan.</p></div>
       </section>
-      <section class="artifact-section">
+      <section class="artifact-section" data-owner>
         <h3>Workspace Explorer</h3>
         <div class="inline-controls">
           <input id="workspacePath" value="." aria-label="Workspace folder" />
@@ -212,20 +224,20 @@
         </div>
         <pre id="workspaceDiff" class="artifact-code"></pre>
       </section>
-      <section class="artifact-section">
+      <section class="artifact-section" data-owner>
         <h3>Workspace Rules</h3>
         <textarea id="workspaceRulesEditor" class="workspace-editor" placeholder="Persistent instructions for this project (PCP_RULES.md)"></textarea>
         <button id="saveWorkspaceRulesBtn" class="btn-secondary">Save PCP_RULES.md</button>
       </section>
-      <section class="artifact-section">
+      <section class="artifact-section" data-owner>
         <h3>Project Memory</h3>
         <textarea id="projectMemoryInput" class="compact-input" placeholder="Save a project preference or context"></textarea>
         <button id="saveProjectMemoryBtn" class="btn-secondary">Save with consent</button>
         <div id="projectMemories" class="workspace-files"></div>
       </section>
-      <section class="artifact-section">
-        <h3>Windows Terminal</h3>
-        <textarea id="terminalCommand" class="compact-input" placeholder="PowerShell command; non-inspection commands require approval"></textarea>
+      <section class="artifact-section" data-owner>
+        <h3>Terminal</h3>
+        <textarea id="terminalCommand" class="compact-input" placeholder="Terminal command; non-inspection commands require approval"></textarea>
         <button id="runTerminalBtn" class="btn-secondary">Run command</button>
         <div id="terminalResult" class="terminal-result"></div>
       </section>
@@ -248,6 +260,8 @@
       </section>
     </aside>
   </div>
+
+  <div id="notice" class="notice hidden" role="status" aria-live="polite"></div>
 
   <!-- Drawer Modal for Memory Vault & Tools -->
   <div id="modalBackdrop" class="modal-backdrop hidden">

@@ -2,6 +2,58 @@
 
 **Pi Core Power 6.1 (PCP 6.1)** is a modular, accuracy-first, multilingual, multi-agent AI assistant system designed for high reliability, explicit epistemic honesty, permission-gated long-term memory, and plugin-based tool execution.
 
+Open source under the [MIT licence](LICENSE). Live demo: <https://pi-core-power.vercel.app/>
+
+## What is in it
+
+| Part | What it does |
+|---|---|
+| **Coding Agent** | Reads, edits and checks files in your workspace step by step. Commands wait for your approval. |
+| **CTF Solver** | Peels encodings and simple ciphers, solves textbook-weak RSA, identifies hashes, triages files, and explains each step. |
+| **Skills** | Instruction files that load when a message needs them. Type `/skill-name` to choose one, or add your own. |
+| **Plugins** | Your own tools and skills in one folder, off until you turn them on. |
+| **Best / Balanced / Fast** | One click picks a model tier. Each answer shows the model that really replied. |
+| **Kilo Code** | Use Kilo Gateway models here, or use PCP's skills and CTF tools inside Kilo Code. |
+
+### Add a skill
+
+Create `skills/my-skill/SKILL.md` in your workspace, then restart PCP:
+
+```markdown
+---
+name: my-skill
+description: What it does and when to use it.
+metadata:
+  category: coding
+  keywords: "phrase people type, another phrase"
+---
+The steps to follow.
+```
+
+### Add a plugin
+
+```bash
+pcp plugin new my-plugin       # creates plugins/my-plugin with a working tool and skill
+pcp plugin enable my-plugin    # its code now runs with PCP's own rights
+pcp plugin install ./folder    # copies a plugin that you downloaded; it stays off
+```
+
+Single `.py` files placed directly in `plugins/` still load at start without being turned on.
+
+### Use with Kilo Code
+
+```bash
+pcp kilo setup path/to/project  # adds skills to .kilo/skills and the MCP server to kilo.json
+```
+
+To use Kilo's models in PCP, set `KILO_API_KEY` and choose the `kilo` provider.
+
+### Host it safely
+
+A hosted copy treats everyone as a visitor who can only chat. Set `PCP_ACCESS_TOKEN` to a long random value, then use
+**Owner sign-in** to reach files, memory, plugins and settings. See [SECURITY.md](SECURITY.md) for the limits, and
+[CONTRIBUTING.md](CONTRIBUTING.md) to help build it.
+
 ## Key Capabilities
 
 1. **Identity & Multilingual Core (28 Languages)**
@@ -15,22 +67,22 @@
    - Ambiguity Clarifier asks concise clarifying questions before guessing on underspecified inputs.
 
 3. **Configurable Brain Layer & Easy Model Switching**
-   - Supports **Google Gemini**, **Anthropic Claude**, **OpenAI**, and **OpenAI-compatible Local Models (Ollama/vLLM)** via [`config/models.yaml`](config/models.yaml).
-   - Loads the project-root `.env` before provider initialization; Gemini tries standard API-key mode first (including `AQ.` keys), then falls back to Vertex AI if initialization fails. Defaults are Gemini 3.0 Flash / Pro, with Gemini 3.1 Flash Lite as a last-resort fallback when a selected model returns 404.
+   - Supports **Google Gemini**, **Anthropic Claude**, **OpenAI**, **Kilo Gateway**, and **OpenAI-compatible Local Models (Ollama/vLLM)** via [`config/models.yaml`](config/models.yaml).
+   - Loads the project-root `.env` before provider initialization; Gemini tries standard API-key mode first (including `AQ.` keys), then falls back to Vertex AI if initialization fails. The default is Gemini 4 Argon. If your key cannot use the chosen model, Gemini 3.8 Flash, 3.6 Flash and then 3.1 Flash Lite are tried.
    - Switch providers/models at runtime via CLI (`/model`), REST API (`POST /api/config/model`), or the Web Studio sidebar.
-   - Web chat streams response chunks over Server-Sent Events and reports TTFT plus total latency. Select **Critical / Instant**, **Balanced**, or **Deep Pro** from the sidebar.
+   - Web chat streams response chunks over Server-Sent Events and reports TTFT plus total latency. Select **Critical / Instant**, **Balanced**, **Deep Pro**, **Coding Agent** or **CTF Solver** from the sidebar.
 
 4. **Router + Multi-Agent Mode**
    - Classifies requests into `chat`, `code`, `math`, `research`, `image`, `file`, and `automation`.
    - Complex tasks automatically engage **Multi-Agent Mode**: `PlannerAgent -> ResearcherAgent -> CoderAgent -> CriticAgent` with a live Pending / Running / Completed / Failed checklist, bounded retries, sandbox verification, and revision loops.
    - The Coder can make workspace edits and returns unified diffs; the Researcher runs multiple focused searches, reads top results, and cites source URLs.
-   - Urgent requests use the Gemini Flash fast path; detected real-world emergencies immediately show concise safety steps and emergency contacts.
+   - Urgent requests use the active provider's fast model; detected real-world emergencies immediately show concise safety steps and emergency contacts.
 
 5. **Workspace Explorer & Permission-Gated Terminal**
    - The Web Studio includes a root-confined file explorer/editor, code search, unified diffs, generated-code artifacts, and a sandboxed HTML preview.
    - Workspace operations reject traversal and symlink escapes and protect `.env*` files. Set `PCP_WORKSPACE_ROOT` to change the workspace; by default it is the project directory.
    - `PCP_RULES.md` provides persistent project instructions. Project memory is stored separately from user memory in the configured ChromaDB.
-   - PowerShell inspection commands run automatically. Other commands wait for an Allow / Reject approval in the live chat or terminal panel; API key, token, secret, and password environment variables are not passed to subprocesses.
+   - Inspection commands (PowerShell on Windows, bash elsewhere) run automatically. Other commands wait for an Allow / Reject approval in the live chat or terminal panel; API key, token, secret, and password environment variables are not passed to subprocesses.
 
 6. **Short-Term & Permission-Gated Long-Term Memory**
    - **Short-Term**: SQLite-backed conversation history with sliding token budget (`data/pcp_state.db`).
@@ -38,13 +90,13 @@
 
 7. **Plugin-Based Tool Layer (7 Core Categories + Auto-Discovery)**
    - **Web**: `web_search` (DuckDuckGo `ddgs`, optional Tavily) + `web_read` (SSRF-guarded `httpx` + BeautifulSoup).
-   - **Code Sandbox**: `python_sandbox` (isolated subprocess, AST policy checks, env secret stripping, artifact capture).
+   - **Code Sandbox**: `python_sandbox` (separate process, import allowlist, time and memory limits, env secret stripping, artifact capture).
    - **Files**: `file_reader` & `file_writer` for **PDF, DOCX, XLSX, CSV, JSON, Markdown, TXT, Images**.
    - **Math**: `math_solver` powered by SymPy (algebra, equation solving, calculus, statistics, unit conversion).
-   - **Image**: `image_understand` (Pillow + Vision LLM) & `image_generate` (Gemini Imagen / OpenAI).
+   - **Image**: `image_understand` (Pillow + Vision LLM) & `image_generate` (Gemini / OpenAI).
    - **Voice**: `voice_stt` (Whisper / Gemini) & `voice_tts` (Multilingual neural voices via `edge-tts` + OpenAI TTS).
    - **API Connector**: `api_connector` for live Weather (Open-Meteo), Maps/Distance (Nominatim), News (RSS), FX Rates (Frankfurter), Wikipedia, and custom REST connectors in [`config/connectors.yaml`](config/connectors.yaml).
-   - Drop custom `BaseTool` modules into `plugins/` for automatic discovery.
+   - `ctf_decode`, `ctf_rsa`, `hash_identify` and `file_triage` for challenge files.
 
 8. **Safety Layer**
    - Pre- and post-execution guards politely refuse weapons/CBRN, malware/cyberattacks, self-harm facilitation, and privacy violations in the user's language, plus AST enforcement in Python sandbox.
@@ -53,8 +105,14 @@
 
 ## Quick Start
 
+Needs Python 3.11 to 3.13. On Linux and macOS, use `pcp` instead of `.\pcp.cmd`.
+
 ```powershell
-cd C:\Users\patel\.gemini\antigravity\scratch\pi-core-power
+git clone https://github.com/patelpushpendra2007-gif/pi-core-power
+cd pi-core-power
+python -m venv .venv
+.\.venv\Scripts\activate          # Linux and macOS: source .venv/bin/activate
+pip install -e ".[full,dev]"
 copy .env.example .env
 # Add GEMINI_API_KEY, ANTHROPIC_API_KEY, or OPENAI_API_KEY in .env
 
@@ -73,15 +131,15 @@ copy .env.example .env
 
 ## Running Tests
 
-```powershell
-.\.venv\Scripts\pytest.exe -v
+```bash
+pytest -q
 ```
 
 ## Vercel Serverless Deployment
 
 The root `requirements.txt` contains the lean runtime set used by Vercel. `python-multipart` is included because the FastAPI upload and voice endpoints declare multipart form fields. Deploy the project with Vercel's Python runtime; `api/index.py` exports the FastAPI app and `vercel.json` sends incoming routes to it.
 
-On Vercel, configured data, upload, output, plugin, SQLite, and ChromaDB paths are redirected under `/tmp/pi-core-power`. Serverless `/tmp` storage is temporary and is not shared across cold starts. Long-term and project vector indexes fall back to SQLite when ChromaDB is unavailable. The lean deployment does not install optional Claude/OpenAI, MCP, document parsing, image, math, or voice SDKs; Gemini and core chat/workspace functionality remain available.
+On Vercel, configured data, upload, output, plugin, SQLite, and ChromaDB paths are redirected under `/tmp/pi-core-power`. Serverless `/tmp` storage is temporary and is not shared across cold starts. Long-term and project vector indexes fall back to SQLite when ChromaDB is unavailable. The lean deployment does not install the optional MCP, document parsing, image, math, or voice SDKs; Gemini, Claude, OpenAI, Kilo and chat remain available. Settings changed on the site last until that server instance restarts, so set `PCP_PROVIDER` and `PCP_MODEL` as environment variables to keep a choice.
 
 ## Claude-Style Workspace Features
 

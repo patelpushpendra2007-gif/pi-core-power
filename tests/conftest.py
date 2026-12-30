@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import pytest
+from fastapi.testclient import TestClient
 
 from pcp.brain.base import ImageGenerationResult, LLMProvider, LLMResponse, extract_thinking_and_answer, parse_json_object
 from pcp.config.loader import PCPConfig, load_config
@@ -94,7 +95,7 @@ class FakeLLMProvider(LLMProvider):
 def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PCPConfig:
     """Create a fresh isolated PCP 6.1 workspace in tmp_path."""
     repo_root = Path(__file__).resolve().parents[1]
-    for env_var in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+    for env_var in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "KILO_API_KEY", "PCP_ACCESS_TOKEN", "VERCEL"):
         monkeypatch.delenv(env_var, raising=False)
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     for fname in ("models.yaml", "settings.yaml", "connectors.yaml"):
@@ -110,3 +111,8 @@ def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PCPConfi
 def orchestrator(isolated_config: PCPConfig) -> PCPOrchestrator:
     """Build a PCPOrchestrator pointing exclusively to tmp_path."""
     return PCPOrchestrator(config=isolated_config)
+
+
+def owner_client(app) -> TestClient:
+    """A client that looks like the owner's own browser on this computer."""
+    return TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))

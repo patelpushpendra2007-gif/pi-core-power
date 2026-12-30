@@ -6,6 +6,7 @@ import asyncio
 import contextvars
 import os
 import re
+import shutil
 import sys
 from datetime import datetime, timezone
 from collections.abc import Awaitable, Callable
@@ -15,16 +16,33 @@ from uuid import uuid4
 from pcp.workspace.service import WorkspaceService
 
 _MAX_COMMAND_CHARS = 4000
-_COMMAND_TIMEOUT_SECONDS = 30
+_COMMAND_TIMEOUT_SECONDS = 180
 _APPROVAL_TIMEOUT_SECONDS = 300
 _MAX_OUTPUT_CHARS = 20_000
 _READ_ONLY_PATTERNS = (
     re.compile(r"(?:Get-Location|pwd)\s*", re.IGNORECASE),
     re.compile(r"git\s+(?:status(?:\s+--short)?|diff(?:\s+--stat)?)\s*", re.IGNORECASE),
+    re.compile(r"cat\s+([A-Za-z0-9_./-]+)\s*"),
     re.compile(r"python(?:3)?\s+--version\s*", re.IGNORECASE),
     re.compile(r"(?:Get-ChildItem|ls|dir)(?:\s+-Path\s+([A-Za-z0-9_./\\ -]+))?\s*", re.IGNORECASE),
     re.compile(r"Get-Content\s+-Path\s+([A-Za-z0-9_./\\ -]+)\s*", re.IGNORECASE),
 )
+
+
+def _shell_command(command: str) -> list[str]:
+    """PowerShell where it exists, otherwise bash or sh."""
+    powershell = "powershell.exe" if sys.platform == "win32" else shutil.which("pwsh")
+    if powershell:
+        return [powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command]
+    return [shutil.which("bash") or "/bin/sh", "-c", command]
+
+
+def _keep_ends(output: str) -> str:
+    """Long logs keep their start and their end, because errors and test summaries come last."""
+    if len(output) <= _MAX_OUTPUT_CHARS:
+        return output
+    half = _MAX_OUTPUT_CHARS // 2
+    return f"{output[:half]}\n[... {len(output) - _MAX_OUTPUT_CHARS} characters left out ...]\n{output[-half:]}"
 
 
 class CommandExecutor:
@@ -160,31 +178,23 @@ class CommandExecutor:
         return False
 
     async def _run(self, command: str) -> dict[str, Any]:
-        if sys.platform != "win32":
-            executable = "pwsh"
-        else:
-            executable = "powershell.exe"
+        shell = _shell_command(command)
 
         env = {
             key: value
             for key, value in os.environ.items()
-            if not key.upper().endswith(("_KEY", "_TOKEN", "_SECRET", "_PASSWORD"))
+            if not re.search(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH", key.upper())
         }
         try:
             process = await asyncio.create_subprocess_exec(
-                executable,
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                command,
+                *shell,
                 cwd=str(self.workspace.root),
                 env=env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
             )
         except OSError as exc:
-            raise RuntimeError(f"Could not start PowerShell: {exc}") from exc
+            raise RuntimeError(f"Could not start the terminal: {exc}") from exc
 
         try:
             output_bytes, _ = await asyncio.wait_for(
@@ -205,7 +215,7 @@ class CommandExecutor:
         status = "completed" if process.returncode == 0 else "failed"
         return {
             "status": status,
-            "output": output[:_MAX_OUTPUT_CHARS],
+            "output": _keep_ends(output),
             "error": "" if process.returncode == 0 else output[-2000:],
             "return_code": process.returncode,
         }

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import json
+import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +34,12 @@ def _resolve_allowed_path(config: PCPConfig, raw_path: str, for_write: bool = Fa
         target = (base / candidate).resolve()
     else:
         target = candidate.resolve()
+
+    if any(part.casefold().startswith(".env") for part in target.parts):
+        raise _FileAccessError("Access denied: environment files are protected.")
+
+    if os.name != "nt" and re.match(r"[A-Za-z]:[\\/]", str(raw_path)):
+        raise _FileAccessError("Access denied: that is a Windows path and this computer does not use them.")
 
     allowed_roots = [
         config.root_dir.resolve(),
