@@ -2,7 +2,7 @@
 
 **Pi Core Power 6.1 (PCP 6.1)** is a modular, accuracy-first, multilingual, multi-agent AI assistant system designed for high reliability, explicit epistemic honesty, permission-gated long-term memory, and plugin-based tool execution.
 
-Open source under the [MIT licence](LICENSE). Live demo: <https://pi-core-power.vercel.app/>
+Open source under the [MIT licence](LICENSE). Live demo: <https://pi-core-power-61-eta.vercel.app/>
 
 ## What is in it
 
