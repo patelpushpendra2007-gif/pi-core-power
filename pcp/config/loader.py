@@ -16,7 +16,7 @@ class ActiveModelConfig(BaseModel):
     """Active primary LLM provider and model."""
 
     provider: str = "gemini"
-    model: str = "gemini-4-argon"
+    model: str = "gemini-3.5-flash-lite"
 
 
 class ProviderConfig(BaseModel):
@@ -39,6 +39,7 @@ class ProviderConfig(BaseModel):
         validation_alias=AliasChoices("max_output_tokens", "max_tokens"),
     )
     timeout_seconds: int = 60
+    fallback_after_seconds: int = 40
 
     @property
     def max_tokens(self) -> int:

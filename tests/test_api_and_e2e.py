@@ -398,4 +398,4 @@ def test_deep_mode_uses_the_chosen_model(orchestrator: PCPOrchestrator) -> None:
     generation_call = next(call for call in provider.calls if call["type"] == "text")
 
     assert response.status_code == 200
-    assert generation_call["model"] == "gemini-4-argon"
+    assert generation_call["model"] == "gemini-3.5-flash-lite"

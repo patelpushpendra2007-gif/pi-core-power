@@ -110,7 +110,8 @@ class CodeAgent:
             _trim(messages, first)
             try:
                 reply = await self.brain.generate_json(
-                    messages=messages, system_prompt=system, schema_hint=_SCHEMA, role="coder"
+                    messages=messages, system_prompt=system, schema_hint=_SCHEMA, role="coder",
+                    model=self.brain.agent_model_name,
                 )
             except (json.JSONDecodeError, ValueError) as exc:
                 bad_replies += 1
@@ -181,7 +182,9 @@ class CodeAgent:
         _say(messages, "user", "Stop using tools. Write the final answer now: what is done, what is not, and what you "
                                "could not check. Plain Markdown, not JSON.")
         _trim(messages, first)
-        final = await self.brain.generate(messages=messages, system_prompt=f"{_SAFETY}\n\n{context}", role="coder")
+        final = await self.brain.generate(
+            messages=messages, system_prompt=f"{_SAFETY}\n\n{context}", role="coder", model=self.brain.agent_model_name
+        )
         result.answer = final.content
         return result
 

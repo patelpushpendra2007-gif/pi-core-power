@@ -72,6 +72,14 @@ class BrainManager:
         config = self.config.models.providers.get(self.active_provider_name)
         return (config.tiers.get(tier) if config else None) or self.active_model_name
 
+    @property
+    def agent_model_name(self) -> str:
+        """The model for CTF and coding runs. A model the owner picked wins over the 'agent' tier."""
+        config = self.config.models.providers.get(self.active_provider_name)
+        if config and self.active_model_name == config.default_model:
+            return self.model_for_tier("agent")
+        return self.active_model_name
+
     def switch_preset(self, tier: str, persist: bool = True) -> dict[str, Any]:
         """Pick a tier. 'best' may also move to the first provider in the fallback order that has a key."""
         if tier not in {"best", "balanced", "fast"}:
@@ -285,6 +293,7 @@ class BrainManager:
         system_prompt: str = "",
         schema_hint: str = "",
         role: str | None = None,
+        model: str | None = None,
     ) -> dict[str, Any]:
         errors: list[str] = []
         provider_errors: list[Exception] = []
@@ -293,7 +302,7 @@ class BrainManager:
             if not prov.is_configured():
                 errors.append(f"{prov_name}: not configured")
                 continue
-            use_model = self.active_model_name if prov_name == self.active_provider_name else None
+            use_model = (model or self.active_model_name) if prov_name == self.active_provider_name else None
             try:
                 return await prov.generate_json(
                     messages=messages,

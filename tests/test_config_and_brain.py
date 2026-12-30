@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
@@ -34,9 +35,9 @@ def test_model_status_reflects_environment_key(isolated_config, monkeypatch) -> 
 
 def test_default_model_and_output_token_configuration(isolated_config) -> None:
     assert isolated_config.models.active.provider == "gemini"
-    assert isolated_config.models.active.model == "gemini-4-argon"
+    assert isolated_config.models.active.model == "gemini-3.5-flash-lite"
     gemini_config = isolated_config.models.providers["gemini"]
-    assert gemini_config.default_model == "gemini-4-argon"
+    assert gemini_config.default_model == "gemini-3.5-flash-lite"
     assert gemini_config.temperature == 0.3
     assert gemini_config.max_output_tokens == 32768
     assert gemini_config.max_tokens == 32768
@@ -138,7 +139,7 @@ async def test_gemini_rate_limit_falls_back_from_pro_to_flash(monkeypatch) -> No
     rate_limit = RuntimeError("rate limited")
     rate_limit.status_code = 429
     response = SimpleNamespace(text="Recovered with flash", usage_metadata=None)
-    generate_content = AsyncMock(side_effect=[rate_limit, rate_limit, response])
+    generate_content = AsyncMock(side_effect=[rate_limit, response])
     provider = GeminiProvider(
         ProviderConfig(
             api_key_env="GEMINI_API_KEY",
@@ -153,7 +154,6 @@ async def test_gemini_rate_limit_falls_back_from_pro_to_flash(monkeypatch) -> No
 
     assert result.model == "gemini-3.8-flash"
     assert [call.kwargs["model"] for call in generate_content.await_args_list] == [
-        "gemini-4-argon",
         "gemini-4-argon",
         "gemini-3.8-flash",
     ]
@@ -408,3 +408,79 @@ async def test_claude_extended_thinking_uses_native_mode_without_exposing_privat
     assert start.call_args.kwargs["output_config"] == {"effort": "high"}
     assert start.call_args.kwargs["fallbacks"] == "default"
     assert "temperature" not in start.call_args.kwargs
+
+
+def _gemini(monkeypatch, generate_content, **config) -> GeminiProvider:
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.example")
+    models = ["gemini-4-argon", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    provider = GeminiProvider(
+        ProviderConfig(
+            api_key_env="GEMINI_API_KEY", default_model=models[0], available_models=models, **config
+        )
+    )
+    provider._client = SimpleNamespace(
+        aio=SimpleNamespace(
+            models=SimpleNamespace(generate_content=generate_content, generate_content_stream=generate_content)
+        )
+    )
+    return provider
+
+
+async def test_gemini_asks_for_a_missing_model_only_once(monkeypatch) -> None:
+    asked = []
+
+    async def answer(**kwargs):
+        asked.append(kwargs["model"])
+        if kwargs["model"] == "gemini-4-argon":
+            error = RuntimeError("404 NOT_FOUND")
+            error.status_code = 404
+            raise error
+        return SimpleNamespace(text="ok", usage_metadata=None)
+
+    provider = _gemini(monkeypatch, answer)
+    for _ in range(2):
+        await provider.generate([{"role": "user", "content": "test"}])
+
+    assert asked == ["gemini-4-argon", "gemini-3.8-flash", "gemini-3.8-flash"]
+
+
+async def test_gemini_leaves_a_slow_model_and_tries_it_last_next_time(monkeypatch) -> None:
+    asked = []
+
+    async def answer(**kwargs):
+        asked.append(kwargs["model"])
+        if kwargs["model"] != "gemini-3.5-flash-lite":
+            await asyncio.sleep(30)
+        return SimpleNamespace(text="ok", usage_metadata=None)
+
+    provider = _gemini(monkeypatch, answer, fallback_after_seconds=0)
+    first = await provider.generate([{"role": "user", "content": "test"}])
+    second = await provider.generate([{"role": "user", "content": "test"}])
+
+    assert first.model == second.model == "gemini-3.5-flash-lite"
+    assert asked[-1] == "gemini-3.5-flash-lite"
+    assert provider._candidates("gemini-4-argon")[0] == "gemini-3.5-flash-lite"
+
+
+async def test_gemini_stream_leaves_a_model_that_sends_nothing(monkeypatch) -> None:
+    async def stream(**kwargs):
+        if kwargs["model"] != "gemini-3.5-flash-lite":
+            await asyncio.sleep(30)
+        yield SimpleNamespace(text="ok")
+
+    provider = _gemini(monkeypatch, Mock(side_effect=stream), fallback_after_seconds=0)
+    response = await provider.generate_stream([{"role": "user", "content": "test"}], on_token=AsyncMock())
+
+    assert (response.content, response.model) == ("ok", "gemini-3.5-flash-lite")
+
+
+def test_chat_and_agent_use_different_free_quotas(isolated_config, monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.example")
+    brain = BrainManager(isolated_config)
+
+    assert brain.active_model_name == "gemini-3.5-flash-lite"
+    assert brain.agent_model_name == "gemini-3.8-flash"
+    assert "gemini-3.8-flash" not in brain.get_provider("gemini")._candidates(brain.active_model_name)
+
+    brain.switch_model("gemini", "gemini-3.6-flash", persist=False)
+    assert brain.agent_model_name == "gemini-3.6-flash"

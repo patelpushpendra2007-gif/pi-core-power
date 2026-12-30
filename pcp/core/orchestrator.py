@@ -531,7 +531,9 @@ class PCPOrchestrator:
             model_used=model_used,
             provider_used=provider_used,
             model_requested=(
-                self.brain.model_for_tier("fast") if route.is_critical else self.brain.active_model_name
+                self.brain.model_for_tier("fast") if route.is_critical
+                else self.brain.agent_model_name if agent_mode
+                else self.brain.active_model_name
             ) or "",
             skills_used=[item.name for item in active_skills],
             latency_ms=_elapsed_ms(start_time),
