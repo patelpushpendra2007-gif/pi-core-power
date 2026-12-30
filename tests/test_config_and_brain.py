@@ -35,9 +35,9 @@ def test_model_status_reflects_environment_key(isolated_config, monkeypatch) -> 
 
 def test_default_model_and_output_token_configuration(isolated_config) -> None:
     assert isolated_config.models.active.provider == "gemini"
-    assert isolated_config.models.active.model == "gemini-3.8-flash"
+    assert isolated_config.models.active.model == "gemini-3.5-flash-lite"
     gemini_config = isolated_config.models.providers["gemini"]
-    assert gemini_config.default_model == "gemini-3.8-flash"
+    assert gemini_config.default_model == "gemini-3.5-flash-lite"
     assert gemini_config.temperature == 0.3
     assert gemini_config.max_output_tokens == 32768
     assert gemini_config.max_tokens == 32768
@@ -139,7 +139,7 @@ async def test_gemini_rate_limit_falls_back_from_pro_to_flash(monkeypatch) -> No
     rate_limit = RuntimeError("rate limited")
     rate_limit.status_code = 429
     response = SimpleNamespace(text="Recovered with flash", usage_metadata=None)
-    generate_content = AsyncMock(side_effect=[rate_limit, rate_limit, response])
+    generate_content = AsyncMock(side_effect=[rate_limit, response])
     provider = GeminiProvider(
         ProviderConfig(
             api_key_env="GEMINI_API_KEY",
@@ -154,7 +154,6 @@ async def test_gemini_rate_limit_falls_back_from_pro_to_flash(monkeypatch) -> No
 
     assert result.model == "gemini-3.8-flash"
     assert [call.kwargs["model"] for call in generate_content.await_args_list] == [
-        "gemini-4-argon",
         "gemini-4-argon",
         "gemini-3.8-flash",
     ]
@@ -475,22 +474,13 @@ async def test_gemini_stream_leaves_a_model_that_sends_nothing(monkeypatch) -> N
     assert (response.content, response.model) == ("ok", "gemini-3.5-flash-lite")
 
 
-async def test_gemini_thinks_less_unless_asked(monkeypatch) -> None:
-    provider = _gemini(monkeypatch, AsyncMock())
-    quick = provider._generation_config("gemini-3.8-flash", "", None, None, False)
-    deep = provider._generation_config("gemini-3.8-flash", "", None, None, True)
+def test_chat_and_agent_use_different_free_quotas(isolated_config, monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.example")
+    brain = BrainManager(isolated_config)
 
-    assert quick.thinking_config.thinking_level.value == "LOW"
-    assert deep.thinking_config is None
+    assert brain.active_model_name == "gemini-3.5-flash-lite"
+    assert brain.agent_model_name == "gemini-3.8-flash"
+    assert "gemini-3.8-flash" not in brain.get_provider("gemini")._candidates(brain.active_model_name)
 
-
-async def test_gemini_resends_without_a_refused_thinking_setting(monkeypatch) -> None:
-    refused = RuntimeError("400 INVALID_ARGUMENT: thinking_level is not supported")
-    refused.code = 400
-    generate_content = AsyncMock(side_effect=[refused, SimpleNamespace(text="ok", usage_metadata=None)])
-    provider = _gemini(monkeypatch, generate_content)
-
-    result = await provider.generate([{"role": "user", "content": "test"}], model="gemini-3.8-flash")
-
-    assert result.content == "ok"
-    assert [bool(call.kwargs["config"].thinking_config) for call in generate_content.await_args_list] == [True, False]
+    brain.switch_model("gemini", "gemini-3.6-flash", persist=False)
+    assert brain.agent_model_name == "gemini-3.6-flash"

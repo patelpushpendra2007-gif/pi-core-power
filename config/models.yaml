@@ -4,7 +4,7 @@
 
 active:
   provider: gemini
-  model: gemini-3.8-flash
+  model: gemini-3.5-flash-lite
 
 # Tried in this order when the active provider fails. "Best" also picks the first one that has a key.
 fallback_order:
@@ -18,13 +18,14 @@ providers:
   gemini:
     enabled: true
     api_key_env: GEMINI_API_KEY
-    default_model: gemini-3.8-flash
+    default_model: gemini-3.5-flash-lite  # its free quota is far larger than 3.8 Flash's
     vision_model: gemini-3.8-flash
     image_gen_model: gemini-nano-banana-2.1
     tiers:
       best: gemini-4-carbon  # paid keys only; a free key falls back to the next model
       balanced: gemini-3.8-flash
       fast: gemini-3.5-flash-lite
+      agent: gemini-3.8-flash  # used for CTF and coding while the default model is active
     available_models:
       - gemini-4-carbon
       - gemini-3.8-flash

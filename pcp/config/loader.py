@@ -16,7 +16,7 @@ class ActiveModelConfig(BaseModel):
     """Active primary LLM provider and model."""
 
     provider: str = "gemini"
-    model: str = "gemini-3.8-flash"
+    model: str = "gemini-3.5-flash-lite"
 
 
 class ProviderConfig(BaseModel):
