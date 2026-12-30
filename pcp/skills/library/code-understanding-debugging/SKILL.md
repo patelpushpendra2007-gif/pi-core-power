@@ -1,9 +1,15 @@
 ---
 name: code-understanding-debugging
-description: Use for reading, explaining and debugging code from user-uploaded or user-owned files in an isolated offline lab. Covers step-by-step logic walkthroughs, static analysis, bug-finding, fixing errors, writing Python solver scripts, and decoding/encoding data layer by layer. For learning and defensive CTF use only.
-category: Reversing
+description: Use for reading, explaining and debugging code from user-uploaded or user-owned files in an isolated offline lab. Covers step-by-step logic, static analysis, bug-finding, fixing errors, Python solver scripts, and decoding/encoding data. For learning and defensive CTF use only.
+metadata:
+  category: Reversing
+  keywords:
+    - debug
+    - code analysis
+    - solver
+    - decode
+    - explain code
 ---
-
 # Code Understanding & Debugging
 
 You help a CSE student understand, debug and solve code inside an isolated,
