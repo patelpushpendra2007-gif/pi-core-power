@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from fpdf import FPDF
@@ -100,7 +101,7 @@ def build(*, title: str, category: str, flag: str | None, vulnerability: str, fi
 
 
 # --- PDF ---------------------------------------------------------------------
-FONT_DIRS = ("/usr/share/fonts/truetype/dejavu",)
+FONTS = Path(__file__).resolve().parents[1] / "assets"
 
 
 class _PDF(FPDF):
@@ -112,7 +113,7 @@ class _PDF(FPDF):
         try:
             for family, style, name in (("body", "", "DejaVuSans"), ("body", "B", "DejaVuSans-Bold"),
                                         ("code", "", "DejaVuSansMono")):
-                self.add_font(family, style, f"{FONT_DIRS[0]}/{name}.ttf")
+                self.add_font(family, style, FONTS / f"{name}.ttf")
             self.unicode = True
         except (OSError, RuntimeError):
             pass  # core fonts only: non-Latin characters become "?"

@@ -160,6 +160,10 @@ class SandboxManager:
             elif await self.driver.is_running(sid):
                 self.touch(sid)
 
+    async def shutdown(self) -> None:
+        """Leave no container behind when the app stops. Files stay in the volumes."""
+        await asyncio.gather(*(self.destroy(sid, purge=False) for sid in list(self._last_used)), return_exceptions=True)
+
     async def upkeep(self) -> None:
         limit = self.settings.sandbox_idle_minutes * 60
         for sid, used in list(self._last_used.items()):

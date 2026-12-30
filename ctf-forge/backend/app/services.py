@@ -52,6 +52,7 @@ class Services:
         for task in list(self._tasks):
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        await self.sandboxes.shutdown()
         await self.http.aclose()
         await self.sandboxes.driver.close()
         await db.engine.dispose()

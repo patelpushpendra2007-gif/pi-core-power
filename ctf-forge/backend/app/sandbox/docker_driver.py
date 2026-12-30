@@ -10,6 +10,7 @@ Isolation, in one place (see docs/SECURITY.md for the reasoning):
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import ipaddress
 import logging
 import shlex
@@ -30,6 +31,7 @@ from .targets import Network
 
 log = logging.getLogger("forge.sandbox")
 LABEL = "ctfforge.session"
+INSTANCE = "ctfforge.instance"
 KILL_GRACE = 8  # seconds past the in-container timeout before we step in
 
 
@@ -57,6 +59,8 @@ class DockerDriver:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._docker: aiodocker.Docker | None = None
+        # Two installs can share one Docker host: each cleans up only its own sandboxes.
+        self.instance = hashlib.sha256(settings.secret().encode()).hexdigest()[:16]
 
     @property
     def docker(self) -> aiodocker.Docker:
@@ -112,7 +116,7 @@ class DockerDriver:
             "Tmpfs": {"/tmp": tmpfs, "/home/ctf": f"{tmpfs.removesuffix(',mode=1777')},uid=1000,gid=1000,mode=0700",
                       "/run": "rw,nosuid,nodev,noexec,size=16m"},
             "Mounts": [{"Type": "volume", "Source": volume, "Target": "/challenge",
-                        "VolumeOptions": {"Labels": {LABEL: sid}}}],
+                        "VolumeOptions": {"Labels": {LABEL: sid, INSTANCE: self.instance}}}],
             "Init": True,
             "IpcMode": "private",
             "LogConfig": {"Type": "none", "Config": {}},
@@ -122,7 +126,7 @@ class DockerDriver:
         return {
             "Image": s.sandbox_image, "User": "1000:1000", "WorkingDir": "/challenge", "Hostname": "forge",
             "Cmd": ["sleep", "infinity"], "Env": ["HOME=/home/ctf", "TERM=xterm-256color"],
-            "Labels": {LABEL: sid}, "HostConfig": host,
+            "Labels": {LABEL: sid, INSTANCE: self.instance}, "HostConfig": host,
         }
 
     async def is_running(self, sid: str) -> bool:
@@ -176,8 +180,8 @@ class DockerDriver:
                 raise
 
     async def list_sessions(self) -> set[str]:
-        """Session ids that own any container or volume on this host."""
-        flt = {"label": [LABEL]}
+        """Session ids of this install that own a container or a volume."""
+        flt = {"label": [f"{INSTANCE}={self.instance}"]}
         containers = await self.docker.containers.list(all=True, filters=flt)
         volumes = (await self.docker.volumes.list(filters=flt)).get("Volumes") or []
         found = {c._container["Labels"][LABEL] for c in containers}

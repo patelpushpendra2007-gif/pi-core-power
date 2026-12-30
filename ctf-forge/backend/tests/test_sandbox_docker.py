@@ -131,6 +131,14 @@ async def test_shell_is_a_tty_and_reports_commands(box):
     await shell.close()
 
 
+async def test_cleanup_leaves_other_installs_alone(box, tmp_path):
+    manager, sid, _, _ = box
+    await sh(box, "true")
+    other = DockerDriver(Settings(data_dir=tmp_path / "other"))
+    assert sid in await manager.driver.list_sessions() and sid not in await other.list_sessions()
+    await other.close()
+
+
 async def test_idle_reaping(box):
     manager, sid, _, _ = box
     await sh(box, "true")
