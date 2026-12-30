@@ -130,6 +130,15 @@ def test_every_library_skill_is_valid() -> None:
 def test_skill_selection_commands_and_project_skills(orchestrator) -> None:
     skills = orchestrator.skills
     assert skills.select("Make a chart of sales")[0].name == "charts"
+    for text, name in {
+        "Operating systems unit 2 ke short notes bana do": "study-notes",
+        "Give me a mock test on DBMS": "exam-practice",
+        "Improve my resume for an internship": "resume",
+        "Do deep research on battery types": "deep-research",
+        "Write an email to my professor": "email-writing",
+    }.items():
+        assert skills.select(text)[0].name == name
+    assert skills.select("Resume the last task") == []
     assert skills.select("Hello") == []
     skill, text = skills.split_command("/charts plot sales")
     assert skill.name == "charts" and text == "plot sales"
