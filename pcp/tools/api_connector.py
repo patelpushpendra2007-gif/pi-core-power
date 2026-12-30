@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 import httpx
 
+from pcp.core.access import current_access
 from pcp.config.loader import PCPConfig
 from pcp.core.types import SourceCitation
 from pcp.tools.base import BaseTool, ToolResult
@@ -63,6 +64,8 @@ class APIConnectorTool(BaseTool):
             return await self._fx(amount=amount, base=query or "USD", target=to_query or "INR")
         if svc == "wikipedia":
             return await self._wikipedia(query)
+        if svc == "custom" and not current_access().owner:
+            return ToolResult(success=False, error="Custom connectors are only available to the signed-in owner.")
         if svc == "custom":
             return await self._custom(connector_name=query, params=kwargs)
         return ToolResult(success=False, error=f"Unsupported API service '{service}'.")

@@ -13,12 +13,14 @@ from pathlib import Path
 from typing import Any
 
 from pcp.agents.coordinator import MultiAgentCoordinator
-from pcp.brain.base import BrainNotConfiguredError
+from pcp.brain.base import BrainNotConfiguredError, track_models
 from pcp.brain.manager import BrainManager
+from pcp.agents.code_agent import CodeAgent, CodeAgentResult
 from pcp.config.loader import PCPConfig, load_config
 from pcp.core.clarifier import AmbiguityClarifier
 from pcp.core.identity import build_system_prompt
 from pcp.core.language import detect_language, get_language_info
+from pcp.core.access import current_access
 from pcp.core.types import (
     AgentStep,
     AgentTaskProgress,
@@ -35,11 +37,14 @@ from pcp.core.types import (
     VerificationReport,
     WorkspaceChange,
 )
+from pcp.extensions.plugins import PluginManager
+from pcp.extensions.state import ExtensionState
 from pcp.memory.manager import MemoryManager
 from pcp.mcp_client import MCPClientManager
 from pcp.projects import ProjectManager
 from pcp.router.classifier import IntentRouter, temperature_for_query
 from pcp.safety.guard import SafetyGuard
+from pcp.skills.manager import LoadSkillTool, SkillManager, render_skills
 from pcp.tools.registry import ToolRegistry, build_default_registry
 from pcp.tools.base import ToolResult
 from pcp.verification.engine import VerificationEngine
@@ -69,6 +74,13 @@ class PCPOrchestrator:
             workspace=self.workspace,
             command_executor=self.command_executor,
         )
+        self.extension_state = ExtensionState(
+            self.config.resolve_path(self.config.settings.system.data_dir) / "extensions.json"
+        )
+        self.skills = SkillManager(self.config, self.extension_state)
+        self.tools.register(LoadSkillTool(self.skills))
+        self.plugins = PluginManager(self.config, self.tools, self.skills, self.extension_state)
+        self.code_agent = CodeAgent(self.brain, self.tools)
         self.projects = ProjectManager(self.config)
         self.mcp = MCPClientManager(self.config, self.tools)
         self.code_workflows = CodeWorkflowService(
@@ -111,7 +123,7 @@ class PCPOrchestrator:
                     "decisions, constraints, unresolved tasks, and important facts. Omit small talk and "
                     "do not invent details. Return only the summary."
                 ),
-                max_tokens=1200,
+                max_tokens=8000,
             )
             summary = response.content.strip()
         else:
@@ -139,6 +151,7 @@ class PCPOrchestrator:
         on_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> PCPResponse:
         start_time = time.perf_counter()
+        used_models = track_models()
         first_token_ms: int | None = None
 
         async def emit_token(token: str) -> None:
@@ -159,7 +172,12 @@ class PCPOrchestrator:
         sources: list[SourceCitation] = []
         task_checklist: list[AgentTaskProgress] = []
         workspace_changes: list[WorkspaceChange] = []
-        workspace_rules = self.get_workspace_rules()
+        owner = current_access().owner
+        # The owner's private project notes never go into a visitor's conversation.
+        workspace_rules = self.get_workspace_rules() if owner else ""
+        skill, text = self.skills.split_command(text or "")
+        if skill is not None and mode not in {"code", "ctf"} and skill.category == "ctf":
+            mode = "ctf"
         compact_summary = self.memory.short_term.get_summary(session_id)
         if compact_summary:
             workspace_rules += f"\n\nCompact Conversation Context:\n{compact_summary}"
@@ -169,6 +187,12 @@ class PCPOrchestrator:
             project = self.projects.get_project(project_id)
             if project["instructions"]:
                 workspace_rules += f"\n\nProject Instructions ({project['name']}):\n{project['instructions']}"
+
+        active_skills = [skill] if skill is not None else self.skills.select(text)
+        if mode == "ctf" and (solver := self.skills.get("ctf-solver")) and solver not in active_skills:
+            active_skills = [solver, *active_skills]
+        if active_skills:
+            workspace_rules += f"\n\n{render_skills(active_skills)}"
 
         # 0. Transcribe audio attachments if user sent voice without typed text
         user_text = (text or "").strip()
@@ -187,16 +211,8 @@ class PCPOrchestrator:
                         ttft_ms=_elapsed_ms(start_time),
                     )
 
-        project_file_reference = bool(
-            re.search(
-                r"\b(?:uploaded|attached|provided|project knowledge|knowledge base|indexed)\s+"
-                r"(?:file|document|pdf|docx|spreadsheet|csv|knowledge)?\b",
-                user_text,
-                re.I,
-            )
-        )
-        has_uploaded_file = any(att.kind == "file" for att in attachments)
-        if project_id and project is not None and (has_uploaded_file or project_file_reference):
+        # Choosing a project means its files matter. Retrieval ranks them by relevance to the question.
+        if project_id and project is not None:
             project_chunks = await asyncio.to_thread(self.projects.retrieve, project_id, user_text, 5)
             if project_chunks:
                 workspace_rules += "\n\nRelevant Project Knowledge:\n" + "\n\n".join(
@@ -267,7 +283,7 @@ class PCPOrchestrator:
                     session_id,
                     user_text,
                     user_id,
-                    self.workspace_memory_id,
+                    self.workspace_memory_id if owner else f"{user_id}:none",
                 )
             )
             route_task = asyncio.create_task(
@@ -330,7 +346,8 @@ class PCPOrchestrator:
             )
 
         # 5. Ambiguity Clarifier
-        if not skip_clarification and not route.is_critical:
+        agent_mode = mode in {"code", "ctf"} and not route.is_critical and self.brain.has_active_provider()
+        if not skip_clarification and not route.is_critical and not agent_mode and skill is None:
             is_ambig, questions = self.clarifier.inspect(
                 text=user_text,
                 attachments=attachments,
@@ -370,7 +387,31 @@ class PCPOrchestrator:
             and on_token is not None
         )
 
-        if route.needs_multi_agent and self.config.settings.multi_agent.enabled:
+        if agent_mode:
+            files = "\n".join(f"- {att.path}" for att in attachments)
+            try:
+                outcome = await self.code_agent.run(
+                    user_text,
+                    mode=mode,
+                    context="\n\n".join(filter(None, [
+                        build_system_prompt(language=lang_info, memories=memories, include_cot_tags=False,
+                                            response_style=response_style),
+                        workspace_rules,
+                        f"Other skills you can read with load_skill:\n{self.skills.catalog()}",
+                        f"Files the user attached:\n{files}" if files else "",
+                    ])),
+                    history=[{"role": m.role, "content": m.content} for m in recent_history[-6:]],
+                    on_event=emit_event if on_event is not None else None,
+                )
+            except Exception as exc:
+                logger.exception("The coding agent stopped")
+                outcome = CodeAgentResult(answer=f"The agent stopped before it finished: {exc}")
+            draft_answer = outcome.answer
+            tool_traces.extend(outcome.traces)
+            agent_steps.extend(outcome.steps)
+            workspace_changes.extend(outcome.changes)
+            artifacts.extend(outcome.artifacts)
+        elif route.needs_multi_agent and self.config.settings.multi_agent.enabled:
             ma_state = await self.multi_agent.run(
                 user_query=user_text,
                 language=lang_info,
@@ -419,6 +460,9 @@ class PCPOrchestrator:
             sources.extend(extra_sources)
             tool_traces.extend(extra_traces)
             artifacts.extend(extra_artifacts)
+        if used_models and used_models[-1].model:
+            # Report the model that answered, which can differ from the chosen one after a fallback.
+            provider_used, model_used = used_models[-1].provider, used_models[-1].model
         sources.extend(project_sources)
         thinking_seconds = time.perf_counter() - reasoning_started if extended_thinking else 0.0
 
@@ -427,6 +471,7 @@ class PCPOrchestrator:
         should_verify = (
             self.config.settings.verification.enabled
             and not route.is_critical
+            and not agent_mode
             and (
                 mode == "deep"
                 or force_verify is True
@@ -453,7 +498,7 @@ class PCPOrchestrator:
         safety_out = self.safety.check_output(draft_answer, lang_code=lang_info.code)
         if not safety_out.allowed:
             draft_answer = safety_out.localized_refusal
-        if defer_multi_agent_stream:
+        if defer_multi_agent_stream or agent_mode:
             await emit_token(draft_answer)
 
         # Record final assistant reply in short-term memory
@@ -485,6 +530,10 @@ class PCPOrchestrator:
             sources=sources,
             model_used=model_used,
             provider_used=provider_used,
+            model_requested=(
+                self.brain.model_for_tier("fast") if route.is_critical else self.brain.active_model_name
+            ) or "",
+            skills_used=[item.name for item in active_skills],
             latency_ms=_elapsed_ms(start_time),
             ttft_ms=first_token_ms if first_token_ms is not None else _elapsed_ms(start_time),
         )
@@ -600,11 +649,8 @@ class PCPOrchestrator:
         messages.append({"role": "user", "content": user_payload})
 
         try:
-            selected_provider = "gemini" if route.is_critical or mode == "deep" else None
-            selected_model = (
-                "gemini-3.0-flash" if route.is_critical else
-                "gemini-2.5-pro" if mode == "deep" else None
-            )
+            selected_provider = self.brain.active_provider_name
+            selected_model = self.brain.model_for_tier("fast") if route.is_critical else self.brain.active_model_name
             if on_token is not None and not extended_thinking:
                 llm_resp = await self.brain.generate_stream(
                     messages=messages,
@@ -660,7 +706,7 @@ class PCPOrchestrator:
         user_text: str,
         traces: list[ToolCallTrace],
     ) -> str:
-        mcp_tools = [tool for tool in self.tools.list_tools() if tool["category"] == "mcp"]
+        mcp_tools = [tool for tool in self.tools.available_tools() if tool["category"] == "mcp"]
         if not mcp_tools or not self.brain.has_configured_provider():
             return ""
         catalog = [

@@ -93,7 +93,7 @@ class WorkspaceTerminalTool(BaseTool):
     name = "workspace_terminal"
     category = "workspace"
     description = (
-        "Run a PowerShell command in the workspace. Inspection commands run automatically; "
+        "Run a terminal command in the workspace (PowerShell on Windows, bash elsewhere). Inspection commands run automatically; "
         "all other commands require explicit approval."
     )
     parameters_schema = {

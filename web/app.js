@@ -3,6 +3,7 @@ const state = {
   modelStatus: null,
   attachments: [],
   mode: "deep",
+  auth: { owner: false, login_available: false },
   tasks: [],
   workspaceChanges: [],
   activeProjectId: "",
@@ -67,7 +68,9 @@ let backgroundLastFrame = 0;
 const modeDescriptions = {
   critical: "Fastest model, live output, and immediate action-first responses.",
   balanced: "Smart routing, parallel tools, and quick verification.",
-  deep: "Gemini 2.5 Pro with silent Critic review and full verification.",
+  deep: "Your chosen model with a silent Critic review and full verification.",
+  code: "Reads, edits and tests files step by step. Commands wait for your approval.",
+  ctf: "Decodes, analyses and solves challenge files, and explains each step.",
 };
 
 function qualityStarFactor() {
@@ -1007,14 +1010,196 @@ function bindTiltCards() {
 
 async function init() {
   el("sessionLabel").textContent = `Session: ${state.sessionId}`;
-  await Promise.all([loadHealthAndModels(), loadLanguages(), loadTools(), loadProjects()]);
   bindEvents();
+  await loadAuth();
+  const loaders = [loadHealthAndModels(), loadLanguages(), loadTools()];
+  if (state.auth.owner) loaders.push(loadProjects());
+  await Promise.allSettled(loaders);
   initCoreVisuals();
   updateCoreState();
 }
 
+function notify(message) {
+  const box = el("notice");
+  box.textContent = message;
+  box.classList.remove("hidden");
+  window.clearTimeout(notify.timer);
+  notify.timer = window.setTimeout(() => box.classList.add("hidden"), 6000);
+}
+
+window.addEventListener("unhandledrejection", (event) => {
+  if (event.reason?.fromApi) event.preventDefault();
+});
+
+// Refusals carry a sentence for the person, so show it and stop the caller.
+async function apiFetch(url, options) {
+  const res = await fetch(url, options);
+  if (![401, 403, 413, 429].includes(res.status)) return res;
+  let detail = "That is not allowed.";
+  try {
+    detail = (await res.json()).detail || detail;
+  } catch {
+    // Keep the general message when the body is not JSON.
+  }
+  notify(detail);
+  const error = new Error(detail);
+  error.fromApi = true;
+  throw error;
+}
+
+function postJson(url, body) {
+  return apiFetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+async function loadAuth() {
+  try {
+    state.auth = await (await fetch("/api/auth/status")).json();
+  } catch {
+    notify("The server did not answer. Check that it is running.");
+  }
+  document.body.classList.toggle("is-guest", !state.auth.owner);
+  const button = el("authBtn");
+  button.classList.toggle("hidden", !state.auth.login_available);
+  button.textContent = state.auth.owner ? "Sign out" : "Owner sign-in";
+}
+
+async function onAuthButton() {
+  if (state.auth.owner) {
+    await postJson("/api/auth/logout", {});
+    window.location.reload();
+    return;
+  }
+  el("modalTitle").textContent = "Owner sign-in";
+  const form = document.createElement("form");
+  form.className = "signin-form";
+  form.innerHTML = `
+    <label for="tokenInput">Access token</label>
+    <input id="tokenInput" type="password" autocomplete="current-password" required />
+    <button class="btn-primary" type="submit">Sign in</button>
+    <p class="muted">This is the PCP_ACCESS_TOKEN value set on the server.</p>`;
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await postJson("/api/auth/login", { token: el("tokenInput").value });
+    window.location.reload();
+  });
+  el("modalBody").replaceChildren(form);
+  el("modalBackdrop").classList.remove("hidden");
+  el("tokenInput").focus();
+}
+
+function applyModelStatus(status) {
+  state.modelStatus = status;
+  el("providerSelect").value = status.active.provider;
+  populateModels(status.active.provider, status.active.model);
+  updateActiveBadges(status);
+}
+
+async function choosePreset(preset) {
+  const data = await (await postJson("/api/config/preset", { preset })).json();
+  applyModelStatus(data.status);
+  const unsaved = data.switched.saved === false ? " until the server restarts" : "";
+  notify(`Using ${data.switched.model}${unsaved}.`);
+}
+
+async function discoverModels() {
+  const provider = el("providerSelect").value;
+  const res = await postJson(`/api/config/models/${encodeURIComponent(provider)}/discover`, {});
+  const data = await res.json();
+  if (!res.ok) {
+    notify(data.detail || "The model list could not be loaded.");
+    return;
+  }
+  state.modelStatus = data.status;
+  populateModels(provider, el("modelSelect").value);
+  notify(`${data.models.length} models are available for ${provider}.`);
+}
+
+function toggleCard({ title, note, enabled, onToggle, onUse }) {
+  const card = document.createElement("div");
+  card.className = "card-item";
+  const text = document.createElement("div");
+  const name = document.createElement("strong");
+  name.textContent = title;
+  const small = document.createElement("small");
+  small.textContent = note;
+  text.append(name, document.createElement("br"), small);
+  const actions = document.createElement("div");
+  actions.className = "card-actions";
+  if (onUse && enabled) {
+    const use = document.createElement("button");
+    use.className = "btn-secondary";
+    use.textContent = "Use";
+    use.addEventListener("click", onUse);
+    actions.appendChild(use);
+  }
+  if (state.auth.owner) {
+    const toggle = document.createElement("button");
+    toggle.className = "btn-ghost";
+    toggle.textContent = enabled ? "Turn off" : "Turn on";
+    toggle.setAttribute("aria-label", `${toggle.textContent} ${title}`);
+    toggle.addEventListener("click", () => onToggle(!enabled));
+    actions.appendChild(toggle);
+  }
+  card.append(text, actions);
+  return card;
+}
+
+function emptyNote(message) {
+  const note = document.createElement("p");
+  note.textContent = message;
+  return note;
+}
+
+async function openSkillsModal() {
+  const data = await (await apiFetch("/api/skills")).json();
+  el("modalTitle").textContent = `Skills (${data.skills.length})`;
+  const cards = data.skills.map((skill) => toggleCard({
+    title: `/${skill.name}`,
+    note: `${skill.category} · ${skill.description}`,
+    enabled: skill.enabled,
+    onUse: () => {
+      el("promptInput").value = `/${skill.name} `;
+      el("modalBackdrop").classList.add("hidden");
+      el("promptInput").focus();
+    },
+    onToggle: async (enabled) => {
+      await postJson(`/api/skills/${encodeURIComponent(skill.name)}`, { enabled });
+      await openSkillsModal();
+    },
+  }));
+  const empty = emptyNote("No skills yet. Add a folder with a SKILL.md file to skills/ in your workspace.");
+  const errors = (data.errors || []).map((message) => emptyNote(`Skipped ${message}`));
+  el("modalBody").replaceChildren(...(cards.length ? cards : [empty]), ...errors);
+  el("modalBackdrop").classList.remove("hidden");
+}
+
+async function openExtensionsModal() {
+  const data = await (await apiFetch("/api/extensions")).json();
+  el("modalTitle").textContent = `Plugins (${data.plugins.length})`;
+  const cards = data.plugins.map((plugin) => toggleCard({
+    title: `${plugin.name} ${plugin.version}`,
+    note: [
+      plugin.error || plugin.description,
+      plugin.runs_code ? "Runs Python code with full access." : "",
+      plugin.permissions.length ? `Uses: ${plugin.permissions.join(", ")}.` : "",
+    ].filter(Boolean).join(" "),
+    enabled: plugin.enabled,
+    onToggle: async (enabled) => {
+      const res = await postJson(`/api/extensions/${encodeURIComponent(plugin.name)}`, { enabled });
+      if (!res.ok) notify((await res.json()).detail);
+      await Promise.all([openExtensionsModal(), loadTools()]);
+    },
+  }));
+  el("modalBody").replaceChildren(...(cards.length ? cards : [emptyNote("No plugins yet. Run: pcp plugin new my-plugin")]));
+  el("modalBackdrop").classList.remove("hidden");
+}
+
 async function loadHealthAndModels() {
-  const res = await fetch("/api/config/model");
+  const res = await apiFetch("/api/config/model");
   const data = await res.json();
   state.modelStatus = data;
 
@@ -1053,7 +1238,7 @@ function updateActiveBadges(data) {
 }
 
 async function loadLanguages() {
-  const res = await fetch("/api/languages");
+  const res = await apiFetch("/api/languages");
   const data = await res.json();
   const sel = el("langSelect");
   for (const l of data.languages) {
@@ -1065,7 +1250,7 @@ async function loadLanguages() {
 }
 
 async function loadTools() {
-  const res = await fetch("/api/tools");
+  const res = await apiFetch("/api/tools");
   const data = await res.json();
   el("toolsCount").textContent = String(data.tools.length);
 }
@@ -1161,7 +1346,7 @@ function bindEvents() {
   el("switchModelBtn").addEventListener("click", async () => {
     const provider = el("providerSelect").value;
     const model = el("modelSelect").value;
-    const res = await fetch("/api/config/model", {
+    const res = await apiFetch("/api/config/model", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ provider, model, persist: true }),
@@ -1171,6 +1356,14 @@ function bindEvents() {
     updateActiveBadges(data.status);
     populateModels(provider, model);
   });
+
+  document.querySelectorAll("[data-preset]").forEach((button) => {
+    button.addEventListener("click", () => choosePreset(button.dataset.preset));
+  });
+  el("discoverModelsBtn").addEventListener("click", discoverModels);
+  el("openSkillsBtn").addEventListener("click", openSkillsModal);
+  el("openExtensionsBtn").addEventListener("click", openExtensionsModal);
+  el("authBtn").addEventListener("click", onAuthButton);
 
   el("sendBtn").addEventListener("click", sendMessage);
   el("promptInput").addEventListener("keydown", (e) => {
@@ -1193,7 +1386,7 @@ function bindEvents() {
     if (!file) return;
     const form = new FormData();
     form.append("file", file);
-    const res = await fetch("/api/files/upload", { method: "POST", body: form });
+    const res = await apiFetch("/api/files/upload", { method: "POST", body: form });
     const data = await res.json();
     state.attachments.push(data.attachment);
     renderAttachments();
@@ -1280,11 +1473,11 @@ async function sendMessage() {
   updateCoreState();
 
   try {
-    if (text.startsWith("/")) {
+    if (CODE_COMMANDS.has(text.trim().split(/\s+/)[0])) {
       await runCodeSlashCommand(text, pending);
       return;
     }
-    const res = await fetch("/api/chat/stream", {
+    const res = await apiFetch("/api/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -1358,10 +1551,15 @@ async function sendMessage() {
   }
 }
 
+// Any other /word is a skill, which the server looks up.
+const CODE_COMMANDS = new Set(["/init", "/review", "/fix", "/test", "/compact"]);
+
 const modeLabels = {
   critical: "Critical / Instant",
   balanced: "Balanced",
   deep: "Deep Pro",
+  code: "Coding Agent",
+  ctf: "CTF Solver",
 };
 
 async function runCodeSlashCommand(text, pending) {
@@ -1385,13 +1583,10 @@ async function runCodeSlashCommand(text, pending) {
     }
     endpoint = "/api/code/fix";
     body = { content: issue };
-  } else if (routes[command]) {
-    [endpoint, body] = routes[command];
   } else {
-    pending.bubble.textContent = "Unknown slash command. Use /init, /review, /fix <issue>, /test, or /compact.";
-    return;
+    [endpoint, body] = routes[command];
   }
-  const response = await fetch(endpoint, {
+  const response = await apiFetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -1446,7 +1641,7 @@ function renderFixProposal(container, proposal) {
   reject.className = "btn-ghost";
   reject.textContent = "Reject";
   allow.addEventListener("click", async () => {
-    const response = await fetch(`/api/code/fix/${encodeURIComponent(proposal.approval_id)}`, {
+    const response = await apiFetch(`/api/code/fix/${encodeURIComponent(proposal.approval_id)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ approved: true }),
@@ -1461,7 +1656,7 @@ function renderFixProposal(container, proposal) {
     setArtifactsOpen(true);
   });
   reject.addEventListener("click", async () => {
-    await fetch(`/api/code/fix/${encodeURIComponent(proposal.approval_id)}`, {
+    await apiFetch(`/api/code/fix/${encodeURIComponent(proposal.approval_id)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ approved: false }),
@@ -1473,7 +1668,7 @@ function renderFixProposal(container, proposal) {
 }
 
 async function loadProjects() {
-  const response = await fetch("/api/projects");
+  const response = await apiFetch("/api/projects");
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || "Could not load projects.");
   const select = el("projectSelect");
@@ -1516,7 +1711,7 @@ function selectProject() {
 async function createProject() {
   const name = el("projectNameInput").value.trim();
   if (!name) return;
-  const response = await fetch("/api/projects", {
+  const response = await apiFetch("/api/projects", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name, instructions: el("projectInstructions").value }),
@@ -1536,7 +1731,7 @@ async function createProject() {
 
 async function saveProjectInstructions() {
   if (!state.activeProjectId) return;
-  const response = await fetch(`/api/projects/${encodeURIComponent(state.activeProjectId)}`, {
+  const response = await apiFetch(`/api/projects/${encodeURIComponent(state.activeProjectId)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ instructions: el("projectInstructions").value }),
@@ -1556,7 +1751,7 @@ async function uploadProjectFile(event) {
   }
   const form = new FormData();
   form.append("file", file);
-  const response = await fetch(`/api/projects/${encodeURIComponent(state.activeProjectId)}/files`, {
+  const response = await apiFetch(`/api/projects/${encodeURIComponent(state.activeProjectId)}/files`, {
     method: "POST",
     body: form,
   });
@@ -1610,6 +1805,7 @@ function setArtifactsOpen(open) {
     drawer.classList.remove("hidden");
     shell.classList.add("artifacts-open");
     requestAnimationFrame(() => drawer.classList.add("is-open"));
+    if (!state.auth.owner) return;
     loadWorkspaceFiles();
     loadWorkspaceRules();
     loadProjectMemories();
@@ -1979,7 +2175,7 @@ function renderMarkdown(markdown, copyButtons = true) {
 
 async function loadWorkspaceFiles() {
   const path = el("workspacePath").value || ".";
-  const response = await fetch(`/api/workspace/files?path=${encodeURIComponent(path)}`);
+  const response = await apiFetch(`/api/workspace/files?path=${encodeURIComponent(path)}`);
   const data = await response.json();
   const container = el("workspaceFiles");
   container.replaceChildren();
@@ -2004,7 +2200,7 @@ async function loadWorkspaceFiles() {
 }
 
 async function openWorkspaceFile(path) {
-  const response = await fetch(`/api/workspace/file?path=${encodeURIComponent(path)}`);
+  const response = await apiFetch(`/api/workspace/file?path=${encodeURIComponent(path)}`);
   const data = await response.json();
   if (!response.ok) {
     el("workspaceStatus").textContent = data.detail || "Could not read file.";
@@ -2019,7 +2215,7 @@ async function openWorkspaceFile(path) {
 async function searchWorkspace() {
   const query = el("workspaceSearchInput").value.trim();
   if (!query) return;
-  const response = await fetch(`/api/workspace/search?q=${encodeURIComponent(query)}`);
+  const response = await apiFetch(`/api/workspace/search?q=${encodeURIComponent(query)}`);
   const data = await response.json();
   const container = el("workspaceSearchResults");
   container.replaceChildren();
@@ -2042,7 +2238,7 @@ async function saveWorkspaceFile() {
     el("workspaceStatus").textContent = "Choose a workspace file first.";
     return;
   }
-  const response = await fetch("/api/workspace/file", {
+  const response = await apiFetch("/api/workspace/file", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path, content: el("workspaceEditor").value }),
@@ -2059,13 +2255,13 @@ async function saveWorkspaceFile() {
 }
 
 async function loadWorkspaceRules() {
-  const response = await fetch("/api/workspace/rules");
+  const response = await apiFetch("/api/workspace/rules");
   const data = await response.json();
   if (response.ok) el("workspaceRulesEditor").value = data.content || "";
 }
 
 async function saveWorkspaceRules() {
-  const response = await fetch("/api/workspace/rules", {
+  const response = await apiFetch("/api/workspace/rules", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path: "PCP_RULES.md", content: el("workspaceRulesEditor").value }),
@@ -2075,7 +2271,7 @@ async function saveWorkspaceRules() {
 }
 
 async function loadProjectMemories() {
-  const response = await fetch("/api/workspace/memory");
+  const response = await apiFetch("/api/workspace/memory");
   const data = await response.json();
   const container = el("projectMemories");
   container.replaceChildren();
@@ -2090,7 +2286,7 @@ async function loadProjectMemories() {
 async function saveProjectMemory() {
   const content = el("projectMemoryInput").value.trim();
   if (!content) return;
-  const response = await fetch("/api/workspace/memory", {
+  const response = await apiFetch("/api/workspace/memory", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ content }),
@@ -2107,7 +2303,7 @@ async function saveProjectMemory() {
 async function runTerminalCommand() {
   const command = el("terminalCommand").value.trim();
   if (!command) return;
-  const response = await fetch("/api/workspace/terminal", {
+  const response = await apiFetch("/api/workspace/terminal", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ command }),
@@ -2161,7 +2357,7 @@ function renderMCPApproval(approval) {
   const decide = async (approved) => {
     allow.disabled = true;
     reject.disabled = true;
-    const response = await fetch(`/api/mcp/approvals/${encodeURIComponent(approval.approval_id)}`, {
+    const response = await apiFetch(`/api/mcp/approvals/${encodeURIComponent(approval.approval_id)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ approved }),
@@ -2178,7 +2374,7 @@ function renderMCPApproval(approval) {
 }
 
 async function resolveTerminalApproval(approvalId, approved) {
-  const response = await fetch(`/api/workspace/terminal/${encodeURIComponent(approvalId)}`, {
+  const response = await apiFetch(`/api/workspace/terminal/${encodeURIComponent(approvalId)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ approved }),
@@ -2242,6 +2438,10 @@ function appendAssistantResponse(resp) {
       ${confHtml}
       <span class="tag-pill">${escapeHtml(resp.language?.name || "English")}</span>
       <span class="tag-pill">Route: ${escapeHtml(resp.route?.primary_intent || "chat")}</span>
+      ${resp.model_used ? `<span class="tag-pill">Model: ${escapeHtml(resp.model_used)}${
+        resp.model_requested && resp.model_used !== resp.model_requested ? ` (${escapeHtml(resp.model_requested)} did not answer)` : ""
+      }</span>` : ""}
+      ${(resp.skills_used || []).map((name) => `<span class="tag-pill">Skill: ${escapeHtml(name)}</span>`).join("")}
       <span class="tag-pill">TTFT: ${resp.ttft_ms ?? resp.latency_ms} ms</span>
       <span class="tag-pill">Total: ${resp.latency_ms} ms</span>
       <button id="${speakBtnId}" class="chip" title="Read aloud via Neural TTS">🔊 Listen</button>
@@ -2251,7 +2451,7 @@ function appendAssistantResponse(resp) {
   let detailsHtml = "";
   if (citations.length) {
     detailsHtml += `<details class="trace-details" open><summary>Sources (${citations.length})</summary><ul>${citations
-      .map((source) => source.url.startsWith("project://")
+      .map((source) => !/^https?:\/\//i.test(source.url)
         ? `<li><span class="source-link">${escapeHtml(source.title)}</span></li>`
         : `<li><a class="source-link" href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.title)}</a></li>`)
       .join("")}</ul></details>`;
@@ -2315,7 +2515,7 @@ function renderMemoryConsent(proposals) {
 }
 
 window.decideMemory = async (proposalId, approved) => {
-  await fetch("/api/memory/consent", {
+  await apiFetch("/api/memory/consent", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ proposal_id: proposalId, approved }),
@@ -2324,7 +2524,7 @@ window.decideMemory = async (proposalId, approved) => {
 };
 
 async function openMemoryModal() {
-  const res = await fetch("/api/memory");
+  const res = await apiFetch("/api/memory");
   const data = await res.json();
   el("modalTitle").textContent = `ChromaDB Long-Term Memory (${data.memories.length})`;
   const body = el("modalBody");
@@ -2343,12 +2543,12 @@ async function openMemoryModal() {
 }
 
 window.deleteMem = async (id) => {
-  await fetch(`/api/memory/${id}`, { method: "DELETE" });
+  await apiFetch(`/api/memory/${id}`, { method: "DELETE" });
   openMemoryModal();
 };
 
 async function openToolsModal() {
-  const res = await fetch("/api/tools");
+  const res = await apiFetch("/api/tools");
   const data = await res.json();
   el("modalTitle").textContent = `Loaded Plugin Tools (${data.tools.length})`;
   el("modalBody").innerHTML = data.tools
@@ -2632,7 +2832,7 @@ async function speakText(text, language) {
   }
 
   try {
-    const response = await fetch("/api/voice/speak", {
+    const response = await apiFetch("/api/voice/speak", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: spokenText.slice(0, 1200), language: language || "en" }),

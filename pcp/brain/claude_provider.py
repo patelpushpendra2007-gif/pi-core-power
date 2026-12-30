@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import mimetypes
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -48,8 +49,34 @@ class ClaudeProvider(LLMProvider):
         model: str | None = None,
         extended_thinking: bool = False,
     ) -> LLMResponse:
+        return await self._request(messages, system_prompt, max_tokens, model, extended_thinking, None)
+
+    async def generate_stream(
+        self,
+        messages: list[dict[str, str]],
+        on_token: Callable[[str], Awaitable[None]],
+        system_prompt: str = "",
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        model: str | None = None,
+        extended_thinking: bool = False,
+    ) -> LLMResponse:
+        return await self._request(messages, system_prompt, max_tokens, model, extended_thinking, on_token)
+
+    async def list_models(self) -> list[str]:
+        return [item.id async for item in self._get_client().models.list()]
+
+    async def _request(
+        self,
+        messages: list[dict[str, str]],
+        system_prompt: str,
+        max_tokens: int | None,
+        model: str | None,
+        extended_thinking: bool,
+        on_text: Callable[[str], Awaitable[None]] | None,
+    ) -> LLMResponse:
         client = self._get_client()
-        target_model = model or self.config.default_model or "claude-sonnet-4-5"
+        target_model = model or self.config.default_model or "claude-opus-5-6"
 
         formatted: list[dict[str, str]] = []
         for msg in messages:
@@ -60,17 +87,29 @@ class ClaudeProvider(LLMProvider):
 
         kwargs: dict[str, Any] = {
             "model": target_model,
-            "max_tokens": max_tokens or self.config.max_tokens,
-            "temperature": self.config.temperature if temperature is None else temperature,
+            # Thinking counts towards the limit, so a small one could leave no room for the answer.
+            "max_tokens": max(max_tokens or self.config.max_tokens, 16_000),
             "messages": formatted,
         }
         if system_prompt:
             kwargs["system"] = system_prompt
-        if extended_thinking:
-            kwargs["thinking"] = {"type": "adaptive", "display": "omitted"}
-            kwargs.pop("temperature", None)
+        # Current Claude models choose their own thinking depth and reject temperature. Effort is the control.
+        kwargs["thinking"] = {"type": "adaptive"}
+        kwargs["output_config"] = {"effort": "high" if extended_thinking else "medium"}
+        api = client.messages
+        if target_model.startswith(("claude-opus-5", "claude-fable-5", "claude-sonnet-5-")):
+            # If a safety check declines the request, the API retries it on a suitable model by itself.
+            api = client.beta.messages
+            kwargs["betas"] = ["server-side-fallback-2026-07-01"]
+            kwargs["fallbacks"] = "default"
 
-        resp = await client.messages.create(**kwargs)
+        async with api.stream(**kwargs) as stream:
+            if on_text is not None:
+                async for text in stream.text_stream:
+                    await on_text(text)
+            resp = await stream.get_final_message()
+        if resp.stop_reason == "refusal":
+            raise RuntimeError("Claude declined this request for safety reasons.")
         raw_text = "".join(
             getattr(block, "text", "") for block in resp.content if getattr(block, "type", "") == "text"
         )
@@ -85,7 +124,7 @@ class ClaudeProvider(LLMProvider):
             content=answer or raw_text,
             thinking=thinking,
             provider=self.provider_name,
-            model=target_model,
+            model=str(getattr(resp, "model", "") or target_model),
             usage=usage,
         )
 
@@ -103,7 +142,7 @@ class ClaudeProvider(LLMProvider):
 
         resp = await client.messages.create(
             model=target_model,
-            max_tokens=self.config.max_tokens,
+            max_tokens=16_000,
             messages=[
                 {
                     "role": "user",

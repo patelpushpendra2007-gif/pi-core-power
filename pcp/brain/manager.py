@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from pcp.brain.base import BrainNotConfiguredError, ImageGenerationResult, LLMProvider, LLMResponse
+from pcp.brain.base import BrainNotConfiguredError, ImageGenerationResult, LLMProvider, LLMResponse, note_model
 from pcp.brain.claude_provider import ClaudeProvider
 from pcp.brain.gemini_provider import GeminiProvider
 from pcp.brain.openai_provider import OpenAIProvider
@@ -32,6 +32,8 @@ class BrainManager:
             self.providers["claude"] = ClaudeProvider(p_cfg["claude"])
         if "openai" in p_cfg:
             self.providers["openai"] = OpenAIProvider(p_cfg["openai"], provider_name="openai")
+        if "kilo" in p_cfg:
+            self.providers["kilo"] = OpenAIProvider(p_cfg["kilo"], provider_name="kilo")
         if "local" in p_cfg:
             self.providers["local"] = OpenAIProvider(p_cfg["local"], provider_name="local")
 
@@ -60,6 +62,37 @@ class BrainManager:
             for name, prov in self.providers.items()
         )
 
+    def has_active_provider(self) -> bool:
+        """Like has_configured_provider, and true for a local model the owner chose."""
+        active = self.providers.get(self.active_provider_name)
+        return self.has_configured_provider() or bool(active and active.is_configured())
+
+    def model_for_tier(self, tier: str) -> str | None:
+        """The active provider's model for a tier, or the active model if it has no tiers."""
+        config = self.config.models.providers.get(self.active_provider_name)
+        return (config.tiers.get(tier) if config else None) or self.active_model_name
+
+    def switch_preset(self, tier: str, persist: bool = True) -> dict[str, Any]:
+        """Pick a tier. 'best' may also move to the first provider in the fallback order that has a key."""
+        if tier not in {"best", "balanced", "fast"}:
+            raise ValueError("Preset must be best, balanced or fast.")
+        ready = [n for n in self._execution_order(self.active_provider_name) if self.providers[n].is_configured()]
+        if tier == "best":
+            ready = [n for n in self.config.models.fallback_order if n in ready] or ready
+        name = ready[0] if ready else self.active_provider_name
+        model = self.config.models.providers[name].tiers.get(tier)
+        return self.switch_model(name, model, persist=persist)
+
+    async def discover_models(self, provider: str) -> list[str]:
+        """Ask a provider for its live model list and offer those models in the picker."""
+        target = self.get_provider(provider)
+        if not target.is_configured():
+            raise ValueError(f"Add {self.config.models.providers[provider].api_key_env} first.")
+        names = await target.list_models()
+        known = self.config.models.providers[provider].available_models
+        known += [name for name in names if name not in known]
+        return names
+
     def get_provider(self, provider_name: str | None = None) -> LLMProvider:
         target = provider_name or self.active_provider_name
         if target not in self.providers:
@@ -81,7 +114,7 @@ class BrainManager:
             return model_name
         return self.active_model_name
 
-    def switch_model(self, provider: str, model: str | None = None, persist: bool = True) -> dict[str, str]:
+    def switch_model(self, provider: str, model: str | None = None, persist: bool = True) -> dict[str, Any]:
         """Switch active LLM provider and model at runtime and optionally persist to config/models.yaml."""
         provider_key = provider.strip().lower()
         if provider_key not in self.providers:
@@ -97,10 +130,14 @@ class BrainManager:
         if chosen_model not in prov_cfg.available_models:
             prov_cfg.available_models.append(chosen_model)
 
+        result: dict[str, Any] = {"provider": provider_key, "model": chosen_model}
         if persist:
-            self.config.save_models_config()
-
-        return {"provider": provider_key, "model": chosen_model}
+            try:
+                self.config.save_models_config()
+            except OSError:
+                logger.warning("The model choice could not be saved, so it lasts until the next restart.")
+                result["saved"] = False
+        return result
 
     def list_status(self) -> dict[str, Any]:
         """Return active selection and configuration readiness for all providers."""
@@ -112,6 +149,7 @@ class BrainManager:
                 "enabled": cfg.enabled,
                 "default_model": cfg.default_model,
                 "available_models": cfg.available_models,
+                "tiers": cfg.tiers,
                 "api_key_env": cfg.api_key_env,
             }
         return {
@@ -163,7 +201,7 @@ class BrainManager:
                 self.active_model_name if prov_name == self.active_provider_name else None
             )
             try:
-                return await prov.generate(
+                response = await prov.generate(
                     messages=messages,
                     system_prompt=system_prompt,
                     temperature=temperature,
@@ -171,6 +209,7 @@ class BrainManager:
                     model=use_model,
                     extended_thinking=extended_thinking,
                 )
+                return note_model(response)
             except Exception as exc:
                 logger.exception("LLM provider %s failed", prov_name)
                 errors.append(f"{prov_name}: {exc}")
@@ -217,7 +256,7 @@ class BrainManager:
                 await on_token(token)
 
             try:
-                return await provider.generate_stream(
+                response = await provider.generate_stream(
                     messages=messages,
                     on_token=forward_token,
                     system_prompt=system_prompt,
@@ -226,6 +265,7 @@ class BrainManager:
                     model=use_model,
                     extended_thinking=extended_thinking,
                 )
+                return note_model(response)
             except Exception as exc:
                 logger.exception("LLM provider %s failed while streaming", prov_name)
                 if emitted:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,7 @@ class ActiveModelConfig(BaseModel):
     """Active primary LLM provider and model."""
 
     provider: str = "gemini"
-    model: str = "gemini-2.5-pro"
+    model: str = "gemini-4-argon"
 
 
 class ProviderConfig(BaseModel):
@@ -31,6 +32,7 @@ class ProviderConfig(BaseModel):
     stt_model: str | None = None
     tts_model: str | None = None
     available_models: list[str] = Field(default_factory=list)
+    tiers: dict[str, str] = Field(default_factory=dict)
     temperature: float = 0.3
     max_output_tokens: int = Field(
         default=8192,
@@ -227,16 +229,12 @@ class PCPConfig(BaseModel):
         """Persist updated active model selection back to config/models.yaml."""
         models_path = self.root_dir / "config" / "models.yaml"
         models_path.parent.mkdir(parents=True, exist_ok=True)
-        raw: dict[str, Any] = {}
-        if models_path.exists():
-            with models_path.open("r", encoding="utf-8") as fh:
-                raw = yaml.safe_load(fh) or {}
-        raw["active"] = {
-            "provider": self.models.active.provider,
-            "model": self.models.active.model,
-        }
-        with models_path.open("w", encoding="utf-8") as fh:
-            yaml.safe_dump(raw, fh, sort_keys=False, allow_unicode=True)
+        active = {"active": {"provider": self.models.active.provider, "model": self.models.active.model}}
+        block = yaml.safe_dump(active, sort_keys=False, allow_unicode=True)
+        text = models_path.read_text(encoding="utf-8") if models_path.exists() else ""
+        # Replace only this block, so the comments in the file survive.
+        updated, found = re.subn(r"(?m)^active:[^\n]*\n(?:[ \t]+[^\n]*(?:\n|\Z))*", lambda _: block, text, count=1)
+        models_path.write_text(updated if found else block + text, encoding="utf-8")
 
 
 def find_project_root(start_dir: Path | None = None) -> Path:
@@ -270,6 +268,12 @@ def load_config(root_dir: Path | str | None = None) -> PCPConfig:
         settings=AppSettings.model_validate(settings_data),
         connectors=ConnectorsConfig.model_validate(connectors_data),
     )
+    # A hosted copy cannot write its config file, so environment variables can choose the model.
+    provider = os.getenv("PCP_PROVIDER", "").strip().lower()
+    if provider in cfg.models.providers:
+        cfg.models.active.provider = provider
+        cfg.models.active.model = cfg.models.providers[provider].default_model
+    cfg.models.active.model = os.getenv("PCP_MODEL", "").strip() or cfg.models.active.model
     cfg.ensure_runtime_dirs()
     return cfg
 

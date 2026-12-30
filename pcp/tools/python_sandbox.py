@@ -18,12 +18,33 @@ from pcp.tools.base import BaseTool, ToolResult
 _SECRET_ENV_PATTERNS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH")
 
 
+def _process_limits(timeout: float) -> dict[str, Any]:
+    """Cap CPU time, memory and file size where the operating system supports it."""
+    if os.name != "posix":
+        return {}
+    import resource
+
+    def apply() -> None:
+        for kind, amount in (
+            (resource.RLIMIT_CPU, int(timeout) + 1),
+            (resource.RLIMIT_AS, 2 * 1024**3),
+            (resource.RLIMIT_FSIZE, 50 * 1024**2),
+            (resource.RLIMIT_CORE, 0),
+        ):
+            try:
+                resource.setrlimit(kind, (amount, amount))
+            except (OSError, ValueError):
+                pass
+
+    return {"preexec_fn": apply}
+
+
 class PythonSandboxTool(BaseTool):
     """Execute Python snippets safely in an isolated subprocess directory."""
 
     name = "python_sandbox"
     category = "code"
-    description = "Execute Python code safely in an isolated sandbox with timeout, AST checks, and output capture."
+    description = "Run Python in a separate process with a time limit, an import allowlist and no network modules. Write files by plain name."
     parameters_schema = {
         "type": "object",
         "properties": {
@@ -56,7 +77,8 @@ class PythonSandboxTool(BaseTool):
         script_path = run_dir / "sandbox_run.py"
         script_path.write_text(code, encoding="utf-8")
 
-        timeout = float(timeout_seconds or self.config.settings.sandbox.timeout_seconds)
+        ceiling = float(max(60, self.config.settings.sandbox.timeout_seconds))
+        timeout = min(float(timeout_seconds or self.config.settings.sandbox.timeout_seconds), ceiling)
         max_chars = self.config.settings.sandbox.max_output_chars
         clean_env = self._sanitized_env()
 
@@ -68,6 +90,7 @@ class PythonSandboxTool(BaseTool):
                 capture_output=True,
                 text=True,
                 timeout=timeout,
+                **_process_limits(timeout),
             )
 
         try:

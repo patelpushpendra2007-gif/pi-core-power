@@ -154,7 +154,7 @@ class ToolCallTrace(BaseModel):
 class AgentStep(BaseModel):
     """Structured telemetry for an agent step in Multi-Agent Mode."""
 
-    agent_name: Literal["Planner", "Researcher", "Coder", "Critic"]
+    agent_name: Literal["Planner", "Researcher", "Coder", "Critic", "Coding agent", "CTF solver"]
     action: str
     output: str
     status: Literal["completed", "revised", "failed"] = "completed"
@@ -202,5 +202,7 @@ class PCPResponse(BaseModel):
     sources: list[SourceCitation] = Field(default_factory=list)
     model_used: str = ""
     provider_used: str = ""
+    model_requested: str = ""
+    skills_used: list[str] = Field(default_factory=list)
     latency_ms: int = 0
     ttft_ms: int = 0

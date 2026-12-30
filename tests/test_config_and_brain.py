@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 
@@ -34,12 +34,12 @@ def test_model_status_reflects_environment_key(isolated_config, monkeypatch) -> 
 
 def test_default_model_and_output_token_configuration(isolated_config) -> None:
     assert isolated_config.models.active.provider == "gemini"
-    assert isolated_config.models.active.model == "gemini-2.5-pro"
+    assert isolated_config.models.active.model == "gemini-4-argon"
     gemini_config = isolated_config.models.providers["gemini"]
-    assert gemini_config.default_model == "gemini-2.5-pro"
+    assert gemini_config.default_model == "gemini-4-argon"
     assert gemini_config.temperature == 0.3
-    assert gemini_config.max_output_tokens == 8192
-    assert gemini_config.max_tokens == 8192
+    assert gemini_config.max_output_tokens == 32768
+    assert gemini_config.max_tokens == 32768
 
 
 def test_vercel_runtime_paths_use_tmp_without_redirecting_project_config(
@@ -115,8 +115,8 @@ async def test_gemini_retries_temporary_error_then_falls_back_to_flash(monkeypat
     provider = GeminiProvider(
         ProviderConfig(
             api_key_env="GEMINI_API_KEY",
-            default_model="gemini-3.0-flash",
-            available_models=["gemini-3.0-flash", "gemini-2.5-flash"],
+            default_model="gemini-3.6-flash",
+            available_models=["gemini-3.6-flash", "gemini-3.8-flash"],
         )
     )
     provider._client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate_content)))
@@ -125,11 +125,11 @@ async def test_gemini_retries_temporary_error_then_falls_back_to_flash(monkeypat
     result = await provider.generate([{"role": "user", "content": "test"}])
 
     assert result.content == "Recovered"
-    assert result.model == "gemini-2.5-flash"
+    assert result.model == "gemini-3.8-flash"
     assert [call.kwargs["model"] for call in generate_content.await_args_list] == [
-        "gemini-3.0-flash",
-        "gemini-3.0-flash",
-        "gemini-2.5-flash",
+        "gemini-3.6-flash",
+        "gemini-3.6-flash",
+        "gemini-3.8-flash",
     ]
 
 
@@ -142,8 +142,8 @@ async def test_gemini_rate_limit_falls_back_from_pro_to_flash(monkeypatch) -> No
     provider = GeminiProvider(
         ProviderConfig(
             api_key_env="GEMINI_API_KEY",
-            default_model="gemini-2.5-pro",
-            available_models=["gemini-2.5-pro", "gemini-2.5-flash", "gemini-3.0-flash"],
+            default_model="gemini-4-argon",
+            available_models=["gemini-4-argon", "gemini-3.8-flash", "gemini-3.6-flash"],
         )
     )
     provider._client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate_content)))
@@ -151,11 +151,11 @@ async def test_gemini_rate_limit_falls_back_from_pro_to_flash(monkeypatch) -> No
 
     result = await provider.generate([{"role": "user", "content": "test"}])
 
-    assert result.model == "gemini-2.5-flash"
+    assert result.model == "gemini-3.8-flash"
     assert [call.kwargs["model"] for call in generate_content.await_args_list] == [
-        "gemini-2.5-pro",
-        "gemini-2.5-pro",
-        "gemini-2.5-flash",
+        "gemini-4-argon",
+        "gemini-4-argon",
+        "gemini-3.8-flash",
     ]
 
 
@@ -170,8 +170,8 @@ async def test_gemini_404_falls_back_to_gemini_3_flash(monkeypatch) -> None:
     provider = GeminiProvider(
         ProviderConfig(
             api_key_env="GEMINI_API_KEY",
-            default_model="gemini-3.0-pro",
-            available_models=["gemini-2.5-flash", "gemini-3.0-flash", "gemini-3.0-pro"],
+            default_model="gemini-4-argon",
+            available_models=["gemini-3.8-flash", "gemini-3.6-flash", "gemini-4-argon"],
         )
     )
     provider._client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate_content)))
@@ -181,9 +181,9 @@ async def test_gemini_404_falls_back_to_gemini_3_flash(monkeypatch) -> None:
     assert result.content == "Recovered with flash lite"
     assert result.model == "gemini-3.1-flash-lite"
     assert [call.kwargs["model"] for call in generate_content.await_args_list] == [
-        "gemini-3.0-pro",
-        "gemini-2.5-flash",
-        "gemini-3.0-flash",
+        "gemini-4-argon",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
         "gemini-3.1-flash-lite",
     ]
 
@@ -199,8 +199,8 @@ async def test_gemini_3_flash_404_falls_back_to_verified_flash_lite(monkeypatch)
     provider = GeminiProvider(
         ProviderConfig(
             api_key_env="GEMINI_API_KEY",
-            default_model="gemini-3.0-flash",
-            available_models=["gemini-3.0-flash", "gemini-3.0-pro", "gemini-3.1-flash-lite"],
+            default_model="gemini-3.6-flash",
+            available_models=["gemini-3.6-flash", "gemini-4-argon", "gemini-3.1-flash-lite"],
         )
     )
     provider._client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate_content)))
@@ -210,8 +210,8 @@ async def test_gemini_3_flash_404_falls_back_to_verified_flash_lite(monkeypatch)
     assert result.content == "Recovered"
     assert result.model == "gemini-3.1-flash-lite"
     assert [call.kwargs["model"] for call in generate_content.await_args_list] == [
-        "gemini-3.0-flash",
-        "gemini-2.5-flash",
+        "gemini-3.6-flash",
+        "gemini-3.8-flash",
         "gemini-3.1-flash-lite",
     ]
 
@@ -222,7 +222,7 @@ async def test_gemini_stream_404_falls_back_before_emitting_tokens(monkeypatch) 
     not_found.status_code = 404
 
     async def stream_for_model(**kwargs):
-        if kwargs["model"] == "gemini-3.0-pro":
+        if kwargs["model"] == "gemini-4-argon":
             raise not_found
         yield SimpleNamespace(text="Recovered ")
         yield SimpleNamespace(text="with flash.")
@@ -231,8 +231,8 @@ async def test_gemini_stream_404_falls_back_before_emitting_tokens(monkeypatch) 
     provider = GeminiProvider(
         ProviderConfig(
             api_key_env="GEMINI_API_KEY",
-            default_model="gemini-3.0-pro",
-            available_models=["gemini-3.0-flash", "gemini-3.0-pro"],
+            default_model="gemini-4-argon",
+            available_models=["gemini-3.6-flash", "gemini-4-argon"],
         )
     )
     provider._client = SimpleNamespace(
@@ -249,11 +249,13 @@ async def test_gemini_stream_404_falls_back_before_emitting_tokens(monkeypatch) 
     )
 
     assert response.content == "Recovered with flash."
-    assert response.model == "gemini-2.5-flash"
+    assert response.model == "gemini-3.8-flash"
     assert tokens == ["Recovered ", "with flash."]
 
 
 async def test_gemini_stream_emits_incremental_chunks(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.example")
+
     async def stream_chunks(**_kwargs):
         yield SimpleNamespace(text="Hello ")
         yield SimpleNamespace(text="there.")
@@ -277,13 +279,15 @@ async def test_gemini_stream_emits_incremental_chunks(monkeypatch) -> None:
     assert response.content == "Hello there."
 
 
-async def test_gemini_stream_awaits_coroutine_returning_async_iterator() -> None:
+async def test_gemini_stream_awaits_coroutine_returning_async_iterator(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.example")
+
     async def stream_chunks():
         yield SimpleNamespace(text="Chunk ")
         yield SimpleNamespace(text="streamed.")
 
     async def generate_content_stream(**kwargs):
-        assert kwargs["model"] == "gemini-2.5-flash"
+        assert kwargs["model"] == "gemini-3.8-flash"
         return stream_chunks()
 
     provider = GeminiProvider(ProviderConfig(api_key_env="GEMINI_API_KEY"))
@@ -310,12 +314,12 @@ def test_model_switching_persists_to_yaml(isolated_config) -> None:
     brain = BrainManager(isolated_config)
     assert brain.active_provider_name == "gemini"
 
-    switched = brain.switch_model("claude", "claude-opus-4-1", persist=True)
-    assert switched == {"provider": "claude", "model": "claude-opus-4-1"}
+    switched = brain.switch_model("claude", "claude-sonnet-5-6", persist=True)
+    assert switched == {"provider": "claude", "model": "claude-sonnet-5-6"}
 
     reloaded = load_config(isolated_config.root_dir)
     assert reloaded.models.active.provider == "claude"
-    assert reloaded.models.active.model == "claude-opus-4-1"
+    assert reloaded.models.active.model == "claude-sonnet-5-6"
 
 
 def test_switch_invalid_provider_raises(isolated_config) -> None:
@@ -370,21 +374,26 @@ def test_extract_thinking_and_answer_cleanly() -> None:
 
 async def test_claude_extended_thinking_uses_native_mode_without_exposing_private_blocks(monkeypatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
-    provider = ClaudeProvider(ProviderConfig(api_key_env="ANTHROPIC_API_KEY", default_model="claude-sonnet-4-5"))
-    create = AsyncMock(
-        return_value=SimpleNamespace(
-            content=[
-                SimpleNamespace(type="thinking", thinking="private provider reasoning"),
-                SimpleNamespace(
-                    type="text",
-                    text="<thinking>1. Check the request.\\n2. Verify the result.</thinking>"
-                    "<answer>Verified answer.</answer>",
-                ),
-            ],
-            usage=SimpleNamespace(input_tokens=12, output_tokens=8),
-        )
+    provider = ClaudeProvider(ProviderConfig(api_key_env="ANTHROPIC_API_KEY", default_model="claude-opus-5-6"))
+    final = SimpleNamespace(
+        content=[
+            SimpleNamespace(type="thinking", thinking="private provider reasoning"),
+            SimpleNamespace(
+                type="text",
+                text="<thinking>1. Check the request.\\n2. Verify the result.</thinking>"
+                "<answer>Verified answer.</answer>",
+            ),
+        ],
+        usage=SimpleNamespace(input_tokens=12, output_tokens=8),
+        stop_reason="end_turn",
+        model="claude-opus-5-6",
     )
-    provider._client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    stream = MagicMock()
+    stream.__aenter__.return_value.get_final_message = AsyncMock(return_value=final)
+    start = Mock(return_value=stream)
+    provider._client = SimpleNamespace(
+        messages=SimpleNamespace(stream=start), beta=SimpleNamespace(messages=SimpleNamespace(stream=start))
+    )
 
     response = await provider.generate(
         [{"role": "user", "content": "Answer carefully."}],
@@ -395,5 +404,7 @@ async def test_claude_extended_thinking_uses_native_mode_without_exposing_privat
     assert response.content == "Verified answer."
     assert response.thinking.startswith("1. Check")
     assert "private provider reasoning" not in response.thinking
-    assert create.await_args.kwargs["thinking"] == {"type": "adaptive", "display": "omitted"}
-    assert "temperature" not in create.await_args.kwargs
+    assert start.call_args.kwargs["thinking"] == {"type": "adaptive"}
+    assert start.call_args.kwargs["output_config"] == {"effort": "high"}
+    assert start.call_args.kwargs["fallbacks"] == "default"
+    assert "temperature" not in start.call_args.kwargs

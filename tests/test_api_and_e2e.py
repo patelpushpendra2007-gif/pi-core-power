@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import json
 
-from fastapi.testclient import TestClient
-
 from pcp.api.server import ChatRequest, create_app
 from pcp.core.orchestrator import PCPOrchestrator
 from pcp.core.types import SourceCitation
 from pcp.tools.base import BaseTool, ToolResult
-from tests.conftest import FakeLLMProvider
+from tests.conftest import FakeLLMProvider, owner_client
 
 
 class _MockWebTool(BaseTool):
@@ -31,7 +29,7 @@ def test_chat_api_defaults_to_deep_multi_agent_mode() -> None:
 
 def test_api_health_model_switch_and_tools(orchestrator: PCPOrchestrator) -> None:
     app = create_app(orchestrator)
-    client = TestClient(app)
+    client = owner_client(app)
 
     h = client.get("/api/health")
     assert h.status_code == 200
@@ -49,7 +47,7 @@ def test_api_health_model_switch_and_tools(orchestrator: PCPOrchestrator) -> Non
 
 
 def test_workspace_api_editor_rules_memory_and_terminal_approval(orchestrator: PCPOrchestrator) -> None:
-    client = TestClient(create_app(orchestrator))
+    client = owner_client(create_app(orchestrator))
     listed = client.get("/api/workspace/files")
     assert listed.status_code == 200
     assert ".env" not in {entry["name"] for entry in listed.json()["files"]}
@@ -99,7 +97,7 @@ def test_workspace_api_editor_rules_memory_and_terminal_approval(orchestrator: P
 
 
 def test_project_knowledge_thinking_style_and_compaction_api(orchestrator: PCPOrchestrator) -> None:
-    client = TestClient(create_app(orchestrator))
+    client = owner_client(create_app(orchestrator))
     missing_project = client.post(
         "/api/chat/stream",
         json={"message": "Test", "project_id": "missing-project"},
@@ -162,7 +160,7 @@ def test_project_knowledge_thinking_style_and_compaction_api(orchestrator: PCPOr
 
 def test_api_chat_math_safety_and_memory_consent_flow(orchestrator: PCPOrchestrator) -> None:
     app = create_app(orchestrator)
-    client = TestClient(app)
+    client = owner_client(app)
 
     # 1. Deterministic Math works end-to-end even with zero cloud API keys
     math_resp = client.post("/api/chat", json={"message": "Solve 3*x - 15 = 0", "session_id": "t-math"})
@@ -225,7 +223,7 @@ def test_api_file_upload_and_csv_analysis(orchestrator: PCPOrchestrator) -> None
         ),
     )
     app = create_app(orchestrator)
-    client = TestClient(app)
+    client = owner_client(app)
 
     up = client.post(
         "/api/files/upload",
@@ -270,9 +268,9 @@ def test_web_evidence_reaches_model_and_source_is_returned(orchestrator: PCPOrch
     )
     orchestrator.brain.register_provider("gemini", provider)
 
-    response = TestClient(create_app(orchestrator)).post(
+    response = owner_client(create_app(orchestrator)).post(
         "/api/chat",
-        json={"message": "What is the latest research on this launch?", "session_id": "t-web-evidence"},
+        json={"message": "What is the latest research on this launch?", "session_id": "t-web-evidence", "multi_agent": False},
     )
 
     assert response.status_code == 200
@@ -297,14 +295,15 @@ def test_math_and_sandbox_results_are_passed_back_to_model(orchestrator: PCPOrch
         ),
     )
     orchestrator.brain.register_provider("gemini", provider)
-    client = TestClient(create_app(orchestrator))
+    client = owner_client(create_app(orchestrator))
 
-    math_response = client.post("/api/chat", json={"message": "Calculate 2 + 3", "session_id": "t-math-tool"})
+    math_response = client.post("/api/chat", json={"message": "Calculate 2 + 3", "session_id": "t-math-tool", "multi_agent": False})
     python_response = client.post(
         "/api/chat",
         json={
             "message": "Run this Python script:\n```python\nprint('hello')\n```",
             "session_id": "t-python-tool",
+            "multi_agent": False,
         },
     )
     text_calls = [call for call in provider.calls if call["type"] == "text"]
@@ -320,7 +319,7 @@ def test_configured_provider_error_is_returned_in_chat_response(orchestrator: PC
         "gemini",
         FakeLLMProvider("gemini", configured=True, should_fail=True),
     )
-    response = TestClient(create_app(orchestrator)).post(
+    response = owner_client(create_app(orchestrator)).post(
         "/api/chat",
         json={"message": "Write a short friendly greeting.", "session_id": "t-provider-error"},
     )
@@ -338,7 +337,7 @@ def test_stream_endpoint_emits_deltas_and_reports_ttft(orchestrator: PCPOrchestr
     )
     orchestrator.brain.register_provider("gemini", provider)
 
-    response = TestClient(create_app(orchestrator)).post(
+    response = owner_client(create_app(orchestrator)).post(
         "/api/chat/stream",
         json={"message": "Give a quick troubleshooting step.", "session_id": "t-stream", "mode": "critical"},
     )
@@ -353,7 +352,7 @@ def test_stream_endpoint_emits_deltas_and_reports_ttft(orchestrator: PCPOrchestr
     assert response.status_code == 200
     assert "delta" in event_names
     assert event_names.index("delta") < event_names.index("complete")
-    assert provider.calls[0]["model"] == "gemini-3.0-flash"
+    assert provider.calls[0]["model"] == "gemini-3.5-flash-lite"
     assert completed["route"]["is_critical"] is True
     assert completed["ttft_ms"] >= 0
 
@@ -362,7 +361,7 @@ def test_emergency_fast_path_returns_helplines_without_model_call(orchestrator: 
     provider = FakeLLMProvider("gemini", configured=True)
     orchestrator.brain.register_provider("gemini", provider)
 
-    response = TestClient(create_app(orchestrator)).post(
+    response = owner_client(create_app(orchestrator)).post(
         "/api/chat/stream",
         json={"message": "My friend is unconscious and not breathing.", "session_id": "t-emergency"},
     )
@@ -379,7 +378,7 @@ def test_emergency_fast_path_returns_helplines_without_model_call(orchestrator: 
     assert provider.calls == []
 
 
-def test_deep_mode_selects_gemini_pro(orchestrator: PCPOrchestrator) -> None:
+def test_deep_mode_uses_the_chosen_model(orchestrator: PCPOrchestrator) -> None:
     provider = FakeLLMProvider(
         "gemini",
         configured=True,
@@ -387,7 +386,7 @@ def test_deep_mode_selects_gemini_pro(orchestrator: PCPOrchestrator) -> None:
     )
     orchestrator.brain.register_provider("gemini", provider)
 
-    response = TestClient(create_app(orchestrator)).post(
+    response = owner_client(create_app(orchestrator)).post(
         "/api/chat",
         json={
             "message": "Write a short Python hello-world example.",
@@ -399,4 +398,4 @@ def test_deep_mode_selects_gemini_pro(orchestrator: PCPOrchestrator) -> None:
     generation_call = next(call for call in provider.calls if call["type"] == "text")
 
     assert response.status_code == 200
-    assert generation_call["model"] == "gemini-2.5-pro"
+    assert generation_call["model"] == "gemini-4-argon"

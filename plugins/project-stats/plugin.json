@@ -1,0 +1,8 @@
+{
+  "name": "project-stats",
+  "version": "1.0.0",
+  "description": "Counts files and lines for each language in your workspace.",
+  "author": "Pi Core Power contributors",
+  "entry": "plugin.py",
+  "permissions": ["read workspace files"]
+}

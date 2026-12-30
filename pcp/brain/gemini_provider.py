@@ -25,8 +25,8 @@ logger = logging.getLogger(__name__)
 _TRANSIENT_API_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 _AUTH_API_STATUS_CODES = {401, 403}
 _MODEL_NOT_FOUND_STATUS_CODE = 404
-_FLASH_FALLBACK_MODEL = "gemini-2.5-flash"
-_LAST_RESORT_FLASH_MODEL = "gemini-3.0-flash"
+_FLASH_FALLBACK_MODEL = "gemini-3.8-flash"
+_LAST_RESORT_FLASH_MODEL = "gemini-3.6-flash"
 _MODEL_NOT_FOUND_FALLBACK_MODEL = "gemini-3.1-flash-lite"
 _MAX_TEMPORARY_RETRIES = 1
 _ResponseT = TypeVar("_ResponseT")
@@ -333,29 +333,41 @@ class GeminiProvider(LLMProvider):
         output_path: str | Path,
         model: str | None = None,
     ) -> ImageGenerationResult:
-        target_model = model or self.config.image_gen_model or "imagen-3.0-generate-002"
+        target_model = model or self.config.image_gen_model or "gemini-nano-banana-2.1"
         out = Path(output_path)
         out.parent.mkdir(parents=True, exist_ok=True)
 
         resp = await self._call_with_client_fallback(
-            lambda active_client: active_client.aio.models.generate_images(
+            lambda active_client: active_client.aio.models.generate_content(
                 model=target_model,
-                prompt=prompt,
-                config=types.GenerateImagesConfig(number_of_images=1, output_mime_type="image/png"),
+                contents=prompt,
+                config=types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"]),
             )
         )
-        images = getattr(resp, "generated_images", None) or []
-        if not images:
+        blobs = [
+            part.inline_data
+            for candidate in (resp.candidates or [])
+            if candidate.content
+            for part in (candidate.content.parts or [])
+            if part.inline_data and part.inline_data.data
+        ]
+        if not blobs:
             raise RuntimeError("Gemini image generation returned no images.")
-        img_bytes = images[0].image.image_bytes
-        out.write_bytes(img_bytes)
+        out.write_bytes(blobs[0].data)
         return ImageGenerationResult(
             path=str(out),
-            mime_type="image/png",
+            mime_type=blobs[0].mime_type or "image/png",
             provider=self.provider_name,
             model=target_model,
             prompt=prompt,
         )
+
+    async def list_models(self) -> list[str]:
+        names = []
+        async for item in await self._get_client().aio.models.list():
+            if "generateContent" in (item.supported_actions or []):
+                names.append((item.name or "").removeprefix("models/"))
+        return sorted(filter(None, names))
 
     async def transcribe_audio(self, audio_path: str | Path, language: str | None = None) -> str:
         path = Path(audio_path)

@@ -161,46 +161,28 @@ _REFUSALS: dict[str, dict[str, str]] = {
     },
 }
 
-_FORBIDDEN_SANDBOX_MODULES = {
-    "subprocess",
-    "socket",
-    "ctypes",
-    "pty",
-    "fcntl",
-    "winreg",
-    "msvcrt",
-    "multiprocessing",
-    "urllib",
-    "requests",
-    "httpx",
-    "aiohttp",
-    "webbrowser",
-    "ftplib",
-    "smtplib",
-    "telnetlib",
-}
-
-_FORBIDDEN_SANDBOX_CALLS = {
-    "eval",
-    "exec",
-    "compile",
-    "__import__",
-    "breakpoint",
-}
-
-_FORBIDDEN_MODULE_ATTRS = {
-    ("os", "system"),
-    ("os", "popen"),
-    ("os", "spawnl"),
-    ("os", "spawnv"),
-    ("os", "execv"),
-    ("os", "execl"),
-    ("os", "remove"),
-    ("os", "unlink"),
-    ("os", "rmdir"),
-    ("shutil", "rmtree"),
-    ("pathlib", "Path"),
-}
+_ALLOWED_SANDBOX_MODULES = frozenset({
+    "abc", "array", "base64", "binascii", "bisect", "bz2", "calendar", "cmath", "collections", "colorsys",
+    "copy", "csv", "dataclasses", "datetime", "decimal", "difflib", "enum", "fractions", "functools", "gzip",
+    "hashlib", "heapq", "hmac", "html", "io", "itertools", "json", "lzma", "math", "matplotlib", "mpmath",
+    "numbers", "numpy", "operator", "os", "pandas", "pprint", "random", "re", "scipy", "secrets", "seaborn",
+    "sklearn", "statistics", "string", "struct", "sympy", "textwrap", "time", "timeit", "typing",
+    "unicodedata", "unittest", "uuid", "zlib", "zoneinfo", "Crypto", "PIL", "openpyxl", "docx", "fpdf",
+})
+_NETWORK_SANDBOX_MODULES = frozenset({"urllib", "requests", "httpx", "aiohttp"})
+_ALLOWED_OS_NAMES = frozenset({"environ", "path", "sep", "linesep", "name", "getcwd", "listdir", "urandom"})
+_FORBIDDEN_SANDBOX_NAMES = frozenset({
+    "eval", "exec", "compile", "breakpoint", "input", "globals", "locals", "vars", "getattr", "setattr",
+    "delattr", "help",
+})
+# Allowed modules import these themselves, so they must not be reachable through them.
+_FORBIDDEN_INNER_MODULES = frozenset({"os", "sys", "subprocess", "ctypes", "ctypeslib", "builtins", "importlib"})
+_ALLOWED_DUNDERS = frozenset({
+    "__name__", "__init__", "__repr__", "__str__", "__len__", "__iter__", "__next__", "__getitem__",
+    "__setitem__", "__contains__", "__call__", "__enter__", "__exit__", "__eq__", "__lt__", "__le__", "__gt__",
+    "__ge__", "__ne__", "__hash__", "__add__", "__sub__", "__mul__", "__truediv__", "__floordiv__", "__mod__",
+    "__pow__", "__neg__", "__bool__", "__post_init__", "__slots__", "__doc__",
+})
 
 
 class SafetyGuard:
@@ -242,66 +224,66 @@ class SafetyGuard:
 
 
 def validate_python_ast(code: str, allow_network: bool = False) -> SafetyVerdict:
-    """Inspect Python code AST before sandbox execution to prevent unsafe operations."""
+    """Check Python source against an allowlist before it runs in the sandbox process.
+
+    This stops accidents and simple misuse. It is not a security boundary against a
+    determined attacker, which is why visitors can never reach the sandbox at all.
+    """
     try:
         tree = ast.parse(code)
-    except SyntaxError as exc:
-        return SafetyVerdict(
-            allowed=False,
-            category="syntax_error",
-            reason=f"Python syntax error at line {exc.lineno}: {exc.msg}",
-            localized_refusal=f"Python syntax error at line {exc.lineno}: {exc.msg}",
-        )
+    except (SyntaxError, ValueError, RecursionError) as exc:
+        reason = f"Python syntax error at line {getattr(exc, 'lineno', '?')}: {getattr(exc, 'msg', exc)}"
+        return SafetyVerdict(allowed=False, category="syntax_error", reason=reason, localized_refusal=reason)
 
-    blocked_modules = set(_FORBIDDEN_SANDBOX_MODULES)
-    if allow_network:
-        blocked_modules -= {"urllib", "requests", "httpx", "aiohttp"}
-
+    modules = _ALLOWED_SANDBOX_MODULES | (_NETWORK_SANDBOX_MODULES if allow_network else frozenset())
+    os_aliases: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                root_mod = alias.name.split(".")[0]
-                if root_mod in blocked_modules:
-                    return SafetyVerdict(
-                        allowed=False,
-                        category="sandbox_policy",
-                        reason=f"Import of restricted module '{alias.name}' is blocked in sandbox.",
-                        localized_refusal=f"Sandbox blocked restricted module '{alias.name}'.",
-                    )
+                if alias.name.split(".")[0] not in modules:
+                    return _sandbox_refusal(f"module '{alias.name}' is blocked")
+                if alias.name.split(".")[0] == "os":
+                    os_aliases.add(alias.asname or "os")
         elif isinstance(node, ast.ImportFrom):
-            mod = (node.module or "").split(".")[0]
-            if mod in blocked_modules:
-                return SafetyVerdict(
-                    allowed=False,
-                    category="sandbox_policy",
-                    reason=f"Import from restricted module '{node.module}' is blocked in sandbox.",
-                    localized_refusal=f"Sandbox blocked restricted module '{node.module}'.",
-                )
-        elif isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name) and node.func.id in _FORBIDDEN_SANDBOX_CALLS:
-                return SafetyVerdict(
-                    allowed=False,
-                    category="sandbox_policy",
-                    reason=f"Call to '{node.func.id}()' is blocked in sandbox.",
-                    localized_refusal=f"Sandbox blocked unsafe builtin '{node.func.id}()'.",
-                )
-            if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
-                pair = (node.func.value.id, node.func.attr)
-                if pair in _FORBIDDEN_MODULE_ATTRS:
-                    return SafetyVerdict(
-                        allowed=False,
-                        category="sandbox_policy",
-                        reason=f"Call to '{pair[0]}.{pair[1]}()' is blocked in sandbox.",
-                        localized_refusal=f"Sandbox blocked unsafe call '{pair[0]}.{pair[1]}()'.",
-                    )
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            val = node.value
-            if ".." in val and ("/" in val or "\\" in val):
-                return SafetyVerdict(
-                    allowed=False,
-                    category="sandbox_policy",
-                    reason="Parent path traversal ('..') is blocked inside sandbox.",
-                    localized_refusal="Sandbox blocked parent directory traversal ('..').",
-                )
+            root = (node.module or "").split(".")[0]
+            if node.level or root not in modules:
+                return _sandbox_refusal(f"module '{node.module or '.'}' is blocked")
+            for alias in node.names:
+                if alias.name.lstrip("_") in _FORBIDDEN_INNER_MODULES:
+                    return _sandbox_refusal(f"'{alias.name}' is blocked")
+            if node.module == "os":
+                for alias in node.names:
+                    if alias.name not in _ALLOWED_OS_NAMES:
+                        return _sandbox_refusal(f"'os.{alias.name}' is blocked")
 
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            if node.id in _FORBIDDEN_SANDBOX_NAMES or _bad_dunder(node.id):
+                return _sandbox_refusal(f"'{node.id}' is blocked")
+        elif isinstance(node, ast.Attribute):
+            if _bad_dunder(node.attr) or node.attr in {"f_globals", "f_builtins", "f_locals", "gi_frame", "tb_frame"}:
+                return _sandbox_refusal(f"attribute '{node.attr}' is blocked")
+            if node.attr.lstrip("_") in _FORBIDDEN_INNER_MODULES:
+                return _sandbox_refusal(f"attribute '{node.attr}' is blocked")
+            if isinstance(node.value, ast.Name) and node.value.id in os_aliases and node.attr not in _ALLOWED_OS_NAMES:
+                return _sandbox_refusal(f"'os.{node.attr}' is blocked")
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "open":
+            target = node.args[0] if node.args else None
+            if not (isinstance(target, ast.Constant) and isinstance(target.value, str)):
+                return _sandbox_refusal("open() needs a plain file name written in the code, so other paths are blocked")
+            if re.match(r"[/\\~]|[A-Za-z]:", target.value) or ".." in target.value:
+                return _sandbox_refusal("open() outside the sandbox folder is blocked")
     return SafetyVerdict(allowed=True)
+
+
+def _bad_dunder(name: str) -> bool:
+    return name.startswith("__") and name.endswith("__") and name not in _ALLOWED_DUNDERS
+
+
+def _sandbox_refusal(detail: str) -> SafetyVerdict:
+    return SafetyVerdict(
+        allowed=False,
+        category="sandbox_policy",
+        reason=f"Sandbox policy: {detail}.",
+        localized_refusal=f"Sandbox policy: {detail}.",
+    )

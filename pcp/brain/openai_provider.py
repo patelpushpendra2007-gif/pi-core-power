@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import mimetypes
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -31,6 +32,9 @@ class OpenAIProvider(LLMProvider):
         if not self.config.enabled:
             return False
         if self.provider_name == "local":
+            # A hosted deployment has no Ollama of its own, so only an explicit address counts there.
+            if os.getenv("VERCEL") and not os.getenv(self.config.base_url_env or "", ""):
+                return False
             return bool(self.config.resolve_base_url())
         return bool(self.config.resolve_api_key())
 
@@ -38,7 +42,7 @@ class OpenAIProvider(LLMProvider):
         api_key = self.config.resolve_api_key()
         base_url = self.config.resolve_base_url()
         if self.provider_name != "local" and not api_key:
-            raise RuntimeError(f"Missing API key in env var '{self.config.api_key_env}' for OpenAI.")
+            raise RuntimeError(f"Missing API key in env var '{self.config.api_key_env}' for {self.provider_name}.")
         if self._client is None:
             import openai
 
@@ -61,7 +65,7 @@ class OpenAIProvider(LLMProvider):
         extended_thinking: bool = False,
     ) -> LLMResponse:
         client = self._get_client()
-        target_model = model or self.config.default_model or "gpt-4.1"
+        target_model = model or self.config.default_model or "gpt-6.2-sol"
 
         formatted: list[dict[str, str]] = []
         if system_prompt:
@@ -75,8 +79,7 @@ class OpenAIProvider(LLMProvider):
         resp = await client.chat.completions.create(
             model=target_model,
             messages=formatted,  # type: ignore[arg-type]
-            temperature=self.config.temperature if temperature is None else temperature,
-            max_tokens=max_tokens or self.config.max_tokens,
+            **self._limits(temperature, max_tokens),
         )
         raw_text = resp.choices[0].message.content or ""
         thinking, answer = extract_thinking_and_answer(raw_text)
@@ -93,6 +96,20 @@ class OpenAIProvider(LLMProvider):
             model=target_model,
             usage=usage,
         )
+
+    def _limits(self, temperature: float | None, max_tokens: int | None) -> dict[str, Any]:
+        """OpenAI's reasoning models take max_completion_tokens and reject a custom temperature."""
+        limit = max_tokens or self.config.max_tokens
+        if self.provider_name == "openai":
+            # Reasoning counts towards the limit, so a small one could leave no room for the answer.
+            return {"max_completion_tokens": max(limit, 16_000)}
+        return {
+            "max_tokens": limit,
+            "temperature": self.config.temperature if temperature is None else temperature,
+        }
+
+    async def list_models(self) -> list[str]:
+        return sorted([item.id async for item in self._get_client().models.list()])
 
     async def analyze_image(
         self,
@@ -138,7 +155,6 @@ class OpenAIProvider(LLMProvider):
             model=target_model,
             prompt=prompt,
             size="1024x1024",
-            response_format="b64_json",
         )
         b64 = resp.data[0].b64_json
         if not b64:

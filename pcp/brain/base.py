@@ -6,6 +6,7 @@ import json
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,23 @@ class LLMResponse(BaseModel):
     provider: str = ""
     model: str = ""
     usage: dict[str, int] = Field(default_factory=dict)
+
+
+# The models that answered during the current request, newest last. Child tasks share the list.
+_used_models: ContextVar[list[LLMResponse] | None] = ContextVar("pcp_used_models", default=None)
+
+
+def track_models() -> list[LLMResponse]:
+    used: list[LLMResponse] = []
+    _used_models.set(used)
+    return used
+
+
+def note_model(response: LLMResponse) -> LLMResponse:
+    used = _used_models.get()
+    if used is not None:
+        used.append(LLMResponse(content="", provider=response.provider, model=response.model))
+    return response
 
 
 class ImageGenerationResult(BaseModel):
@@ -66,14 +84,9 @@ def extract_thinking_and_answer(raw_text: str) -> tuple[str, str]:
 def parse_json_object(raw_text: str) -> dict[str, Any]:
     """Extract a JSON object from raw model text, stripping markdown fences if present."""
     cleaned = raw_text.strip()
-    fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, flags=re.S)
-    if fence:
-        cleaned = fence.group(1)
-    else:
-        brace_match = re.search(r"(\{.*\})", cleaned, flags=re.S)
-        if brace_match:
-            cleaned = brace_match.group(1)
-    data = json.loads(cleaned)
+    # Decode from the first brace, so code fences inside string values cannot cut the object short.
+    start = max(cleaned.find("{"), 0)
+    data, _ = json.JSONDecoder(strict=False).raw_decode(cleaned[start:])
     if not isinstance(data, dict):
         raise ValueError("Expected JSON object from model output")
     return data
@@ -119,6 +132,7 @@ class LLMProvider(ABC):
             temperature=0.0,
             model=model,
         )
+        note_model(resp)
         return parse_json_object(resp.content or resp.thinking)
 
     async def generate_stream(
@@ -143,6 +157,10 @@ class LLMProvider(ABC):
         if response.content:
             await on_token(response.content)
         return response
+
+    async def list_models(self) -> list[str]:
+        """Ask the provider which models this key can use."""
+        raise NotImplementedError(f"{self.provider_name} provider cannot list models")
 
     async def analyze_image(
         self,
