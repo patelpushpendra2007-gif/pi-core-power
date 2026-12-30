@@ -1,0 +1,6 @@
+#!/bin/bash
+# forge-run <exec-id> <timeout-seconds> <command>
+# Runs one agent command with a hard timeout. Every process it starts inherits
+# FORGE_EXEC, which is how forge-kill finds them again (even daemonised ones).
+export FORGE_EXEC="$1" TERM=dumb PWNLIB_NOTERM=1 PAGER=cat PYTHONUNBUFFERED=1
+exec timeout --signal=TERM --kill-after=3 "$2" /bin/bash -c "$3" </dev/null

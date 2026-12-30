@@ -1,0 +1,42 @@
+# Which language model answers. Every profile speaks the OpenAI-compatible
+# /chat/completions API, which Ollama, vLLM and most hosted providers offer.
+# ${NAME:-default} reads an environment variable.
+#
+# To switch: change `default`, or pick a profile on the Settings page.
+default: ${FORGE_LLM_PROFILE:-ollama}
+
+profiles:
+  ollama:
+    label: Qwen2.5 Coder 7B (local)
+    base_url: ${OLLAMA_URL:-http://localhost:11434}/v1
+    model: ${OLLAMA_MODEL:-qwen2.5-coder:7b}
+    context_tokens: 16384   # keep equal to OLLAMA_CONTEXT_LENGTH in docker-compose.yml
+    max_output_tokens: 2048
+    temperature: 0.2
+
+  ctf-forge:
+    label: CTF-Forge fine-tuned (local)
+    base_url: ${OLLAMA_URL:-http://localhost:11434}/v1
+    model: ctf-forge            # created by training/export_ollama.sh
+    context_tokens: 16384
+    max_output_tokens: 2048
+    temperature: 0.2
+
+  vllm:
+    label: vLLM server
+    base_url: ${VLLM_URL:-http://localhost:8001}/v1
+    model: ${VLLM_MODEL:-Qwen/Qwen2.5-Coder-7B-Instruct}
+    context_tokens: 32768
+    max_output_tokens: 4096
+    temperature: 0.2
+
+  api:
+    # Any hosted OpenAI-compatible provider. Prompts and tool output leave this
+    # machine when this profile is used.
+    label: Hosted API
+    base_url: ${API_BASE_URL:-https://openrouter.ai/api/v1}
+    model: ${API_MODEL:-qwen/qwen-2.5-coder-32b-instruct}
+    api_key_env: API_KEY
+    context_tokens: 32768
+    max_output_tokens: 4096
+    temperature: 0.2

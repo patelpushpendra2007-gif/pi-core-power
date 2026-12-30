@@ -1,0 +1,3 @@
+# Real embeddings for the knowledge base. Big (PyTorch), so it is separate:
+# without it the backend falls back to a keyword-hashing embedder and says so.
+sentence-transformers>=3.3

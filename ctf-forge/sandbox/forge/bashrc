@@ -1,0 +1,20 @@
+
+# --- CTF-Forge -------------------------------------------------------------
+# HOME is a fresh tmpfs, so the shell setup lives here.
+export HISTFILE= HISTCONTROL= EDITOR=nano PWNLIB_NOTERM="${PWNLIB_NOTERM:-}"
+PS1='\[\e[1;32m\]ctf@forge\[\e[0m\]:\[\e[1;36m\]\w\[\e[0m\]\$ '
+# Report each command to the backend's audit log through a private escape
+# sequence (OSC 777). xterm.js ignores it and the backend strips it.
+if [ -n "$FORGE_INTERACTIVE" ]; then
+  __forge_last=""
+  __forge_audit() {
+    local rc=$? line
+    line="$(HISTTIMEFORMAT= history 1)"
+    if [ "$line" != "$__forge_last" ] && [ -n "$line" ]; then
+      [ -n "$__forge_ready" ] && printf '\e]777;forge;%s;%s\a' "$rc" "$(printf '%s' "$line" | sed 's/^ *[0-9]* *//' | base64 -w0)"
+      __forge_last="$line"
+    fi
+    __forge_ready=1
+  }
+  PROMPT_COMMAND=__forge_audit
+fi
