@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
+import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -117,6 +120,8 @@ class CompactRequest(BaseModel):
 
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+# Vercel refuses request bodies over 4.5 MB, and base64 adds a third.
+MAX_INLINE_UPLOAD_BYTES = 3 * 1024 * 1024
 
 
 def _scope_chat(req: ChatRequest) -> ChatRequest:
@@ -130,6 +135,27 @@ def _scope_chat(req: ChatRequest) -> ChatRequest:
         raise HTTPException(status_code=413, detail="Visitors can send up to 20,000 characters in a message.")
     guest = f"guest:{access.guest_id}"
     return req.model_copy(update={"user_id": guest, "session_id": f"{guest}:{req.session_id[:64]}"})
+
+
+def _restore_attachments(req: ChatRequest, uploads_dir: Path) -> None:
+    """Write back uploads that this server instance never saw (see Attachment.data_b64)."""
+    root = uploads_dir.resolve()
+    for att in req.attachments:
+        if not att.data_b64:
+            continue
+        target = Path(att.path).resolve()
+        if target.exists():
+            continue
+        if target.parent != root:
+            raise HTTPException(status_code=400, detail="Attachment path is outside the uploads folder.")
+        try:
+            data = base64.b64decode(att.data_b64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="Attachment data is not valid base64.") from exc
+        if len(data) > MAX_INLINE_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Attachment is too large to resend.")
+        root.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
 
 
 def _save_upload(file: UploadFile, dest: Path) -> None:
@@ -149,6 +175,9 @@ def _save_upload(file: UploadFile, dest: Path) -> None:
 
 def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
     pcp_engine = orchestrator or PCPOrchestrator()
+
+    def _uploads_dir() -> Path:
+        return pcp_engine.config.resolve_path(pcp_engine.config.settings.system.uploads_dir)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
@@ -294,6 +323,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
     @app.post("/api/chat")
     async def chat(req: ChatRequest) -> dict[str, Any]:
         req = _scope_chat(req)
+        _restore_attachments(req, _uploads_dir())
         try:
             resp = await pcp_engine.handle_message(
                 text=req.message,
@@ -316,6 +346,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
     @app.post("/api/chat/stream")
     async def chat_stream(req: ChatRequest) -> StreamingResponse:
         req = _scope_chat(req)
+        _restore_attachments(req, _uploads_dir())
         if req.project_id:
             try:
                 pcp_engine.projects.get_project(req.project_id)
@@ -632,7 +663,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
 
     @app.post("/api/files/upload")
     async def upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
-        uploads_dir = pcp_engine.config.resolve_path(pcp_engine.config.settings.system.uploads_dir)
+        uploads_dir = _uploads_dir()
         safe_name = f"{str(uuid4())[:6]}_{Path(file.filename or 'upload.bin').name}"
         dest = uploads_dir / safe_name
         await asyncio.to_thread(_save_upload, file, dest)
@@ -641,14 +672,16 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
         kind = "image" if ext in {".png", ".jpg", ".jpeg", ".webp", ".gif"} else (
             "audio" if ext in {".mp3", ".wav", ".webm", ".ogg", ".m4a"} else "file"
         )
-        return {
-            "attachment": Attachment(
-                path=str(dest),
-                kind=kind,  # type: ignore[arg-type]
-                filename=file.filename or safe_name,
-                mime_type=file.content_type or "",
-            ).model_dump()
-        }
+        attachment = Attachment(
+            path=str(dest),
+            kind=kind,  # type: ignore[arg-type]
+            filename=file.filename or safe_name,
+            mime_type=file.content_type or "",
+        ).model_dump()
+        size = dest.stat().st_size
+        if os.environ.get("VERCEL") and size <= MAX_INLINE_UPLOAD_BYTES:
+            attachment["data_b64"] = base64.b64encode(dest.read_bytes()).decode("ascii")
+        return {"attachment": attachment}
 
     @app.get("/api/outputs/file")
     async def download_output_file(path: str) -> FileResponse:

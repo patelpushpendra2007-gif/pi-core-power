@@ -45,6 +45,10 @@ class Attachment(BaseModel):
     kind: Literal["file", "image", "audio"] = "file"
     filename: str = ""
     mime_type: str = ""
+    # On serverless hosts the upload and the chat request can reach different instances, whose
+    # temporary disks are not shared. The browser then sends the file back with the message.
+    # Never stored or echoed: excluded from every dump.
+    data_b64: str = Field(default="", exclude=True, repr=False)
 
 
 class Message(BaseModel):

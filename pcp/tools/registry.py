@@ -216,18 +216,23 @@ def build_default_registry(
         FileTriageTool(workspace_service),
     ]
 
+    # Reading attachments needs no heavy packages, so it works on Vercel too. PDF, Word and Excel
+    # readers load their libraries only when such a file arrives.
+    from pcp.tools.file_tools import FileReaderTool
+    from pcp.tools.image_tools import ImageUnderstandTool
+
+    tools.extend([FileReaderTool(config), ImageUnderstandTool(config, brain)])
+
     if not os.environ.get("VERCEL"):
-        from pcp.tools.file_tools import FileReaderTool, FileWriterTool
-        from pcp.tools.image_tools import ImageGenerateTool, ImageUnderstandTool
+        from pcp.tools.file_tools import FileWriterTool
+        from pcp.tools.image_tools import ImageGenerateTool
         from pcp.tools.math_solver import MathSolverTool
         from pcp.tools.voice_tools import VoiceSTTTool, VoiceTTSTool
 
         tools.extend(
             [
-                FileReaderTool(config),
                 FileWriterTool(config),
                 MathSolverTool(),
-                ImageUnderstandTool(config, brain),
                 ImageGenerateTool(config, brain),
                 VoiceSTTTool(brain),
                 VoiceTTSTool(config, brain),

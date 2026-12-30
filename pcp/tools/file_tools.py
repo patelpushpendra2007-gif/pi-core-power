@@ -9,11 +9,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-import openpyxl
-from docx import Document as DocxDocument
-from fpdf import FPDF
-from PIL import Image, ImageOps
-from pypdf import PdfReader
 
 from pcp.config.loader import PCPConfig
 from pcp.tools.base import BaseTool, ToolResult
@@ -109,11 +104,18 @@ class FileReaderTool(BaseTool):
                 text=text,
                 data={"path": str(target), "extension": ext, "chars": len(text)},
             )
+        except ImportError:
+            return ToolResult(
+                success=False,
+                error=f"'{target.name}' is a {ext} file, which this deployment cannot read. Text and code files work.",
+            )
         except Exception as exc:
             return ToolResult(success=False, error=f"Failed reading '{target.name}': {exc}")
 
     @staticmethod
     def _read_pdf(path: Path, max_chars: int) -> ToolResult:
+        from pypdf import PdfReader
+
         reader = PdfReader(str(path))
         pages_text: list[str] = []
         for idx, page in enumerate(reader.pages, start=1):
@@ -129,6 +131,8 @@ class FileReaderTool(BaseTool):
 
     @staticmethod
     def _read_docx(path: Path, max_chars: int) -> ToolResult:
+        from docx import Document as DocxDocument
+
         doc = DocxDocument(str(path))
         parts = [p.text for p in doc.paragraphs if p.text.strip()]
         for table in doc.tables:
@@ -143,6 +147,8 @@ class FileReaderTool(BaseTool):
 
     @staticmethod
     def _read_xlsx(path: Path, max_chars: int) -> ToolResult:
+        import openpyxl
+
         wb = openpyxl.load_workbook(str(path), data_only=True, read_only=True)
         sheets_summary: list[str] = []
         sheet_data: dict[str, list[list[Any]]] = {}
@@ -180,6 +186,8 @@ class FileReaderTool(BaseTool):
 
     @staticmethod
     def _read_image_info(path: Path) -> ToolResult:
+        from PIL import Image
+
         with Image.open(path) as img:
             info = {
                 "path": str(path),
@@ -270,6 +278,8 @@ class FileWriterTool(BaseTool):
 
     @staticmethod
     def _write_pdf(path: Path, content: str, title: str = "") -> None:
+        from fpdf import FPDF
+
         pdf = FPDF()
         pdf.set_auto_page_break(auto=True, margin=15)
         pdf.add_page()
@@ -308,6 +318,8 @@ class FileWriterTool(BaseTool):
 
     @staticmethod
     def _write_docx(path: Path, content: str, title: str = "") -> None:
+        from docx import Document as DocxDocument
+
         doc = DocxDocument()
         if title:
             doc.add_heading(title, level=1)
@@ -325,6 +337,8 @@ class FileWriterTool(BaseTool):
 
     @staticmethod
     def _write_xlsx(path: Path, rows: list[Any] | None, content: str, sheet_title: str) -> None:
+        import openpyxl
+
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = sheet_title[:31]
@@ -342,6 +356,8 @@ class FileWriterTool(BaseTool):
 
     @staticmethod
     def _write_image(path: Path, source: Path | None, width: int | None, height: int | None) -> None:
+        from PIL import Image, ImageOps
+
         if source and source.exists():
             with Image.open(source) as img:
                 out_img = img.copy()
