@@ -4,7 +4,7 @@
 
 active:
   provider: gemini
-  model: gemini-4-argon
+  model: gemini-3.8-flash
 
 # Tried in this order when the active provider fails. "Best" also picks the first one that has a key.
 fallback_order:
@@ -18,15 +18,15 @@ providers:
   gemini:
     enabled: true
     api_key_env: GEMINI_API_KEY
-    default_model: gemini-4-argon
+    default_model: gemini-3.8-flash
     vision_model: gemini-3.8-flash
     image_gen_model: gemini-nano-banana-2.1
     tiers:
-      best: gemini-4-argon
+      best: gemini-4-carbon  # paid keys only; a free key falls back to the next model
       balanced: gemini-3.8-flash
       fast: gemini-3.5-flash-lite
     available_models:
-      - gemini-4-argon
+      - gemini-4-carbon
       - gemini-3.8-flash
       - gemini-3.6-flash
       - gemini-3.5-flash-lite
@@ -34,6 +34,7 @@ providers:
     temperature: 0.3
     max_output_tokens: 32768
     timeout_seconds: 180
+    fallback_after_seconds: 40  # a slower model is dropped for the next one
 
   claude:
     enabled: true

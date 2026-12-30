@@ -6,6 +6,7 @@ import asyncio
 import inspect
 import logging
 import mimetypes
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TypeVar
@@ -28,7 +29,14 @@ _MODEL_NOT_FOUND_STATUS_CODE = 404
 _FLASH_FALLBACK_MODEL = "gemini-3.8-flash"
 _LAST_RESORT_FLASH_MODEL = "gemini-3.6-flash"
 _MODEL_NOT_FOUND_FALLBACK_MODEL = "gemini-3.1-flash-lite"
+_FAST_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 _MAX_TEMPORARY_RETRIES = 1
+# A busy model can take 20 s to say so. Only a quick refusal is worth asking again.
+_QUICK_FAILURE_SECONDS = 5.0
+# How long a model that was busy or too slow is tried last instead of first.
+_BUSY_SECONDS = 120.0
+# These think at "medium" unless told otherwise, which is slow for ordinary replies.
+_LOW_THINKING_MODELS = {"gemini-3.8-flash"}
 _ResponseT = TypeVar("_ResponseT")
 
 
@@ -41,6 +49,63 @@ class GeminiProvider(LLMProvider):
         self.config = config
         self._client: genai.Client | None = None
         self._vertex_client: genai.Client | None = None
+        self._missing_models: set[str] = set()
+        self._busy_until: dict[str, float] = {}
+        self._can_lower_thinking = True
+
+    def _candidates(self, target_model: str) -> list[str]:
+        """Models to try in order: the chosen one, then fallbacks, with busy ones moved to the end."""
+        available = self.config.available_models
+        models = [target_model]
+        if target_model != _FLASH_FALLBACK_MODEL:
+            models.append(_FLASH_FALLBACK_MODEL)
+        models += [m for m in (_LAST_RESORT_FLASH_MODEL, _FAST_FALLBACK_MODEL) if m in available and m not in models]
+        models = [m for m in models if m not in self._missing_models] or [_MODEL_NOT_FOUND_FALLBACK_MODEL]
+        now = time.monotonic()
+        return sorted(models, key=lambda m: self._busy_until.get(m, 0.0) > now)
+
+    def _time_limit(self, model: str, models: list[str]) -> float:
+        """The full timeout for the last model and the last one that is not busy, a short one for the rest."""
+        limit = float(self.config.timeout_seconds)
+        now = time.monotonic()
+        free = [m for m in models if self._busy_until.get(m, 0.0) <= now]
+        if model == models[-1] or (free and model == free[-1]):
+            return limit
+        return min(limit, float(self.config.fallback_after_seconds))
+
+    def _generation_config(
+        self,
+        model: str,
+        system_prompt: str,
+        temperature: float | None,
+        max_tokens: int | None,
+        extended_thinking: bool,
+    ) -> types.GenerateContentConfig:
+        low = self._can_lower_thinking and model in _LOW_THINKING_MODELS and not extended_thinking
+        return types.GenerateContentConfig(
+            system_instruction=system_prompt or None,
+            temperature=self.config.temperature if temperature is None else temperature,
+            max_output_tokens=max_tokens or self.config.max_output_tokens,
+            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW) if low else None,
+        )
+
+    def _drop_thinking_setting(self, exc: Exception) -> bool:
+        """Return True once, when the API refuses the lower thinking setting, so the call can be sent without it."""
+        refused = getattr(exc, "code", None) == 400 and "thinking" in str(exc).lower()
+        if not (refused and self._can_lower_thinking):
+            return False
+        logger.warning("Gemini refused the lower thinking setting; sending requests without it.")
+        self._can_lower_thinking = False
+        return True
+
+    async def _pause_before_retry(self, model: str, attempt: int, started: float, exc: Exception) -> bool:
+        """Wait and return True to ask the same model again, or mark it busy and return False."""
+        quick = time.monotonic() - started < _QUICK_FAILURE_SECONDS
+        if attempt < _MAX_TEMPORARY_RETRIES and quick and not isinstance(exc, TimeoutError):
+            await asyncio.sleep(0.5 * (2**attempt))
+            return True
+        self._busy_until[model] = time.monotonic() + _BUSY_SECONDS
+        return False
 
     def is_configured(self) -> bool:
         return bool(self.config.enabled and self.config.resolve_api_key())
@@ -101,6 +166,7 @@ class GeminiProvider(LLMProvider):
         except Exception as exc:
             if not _is_model_not_found_error(exc) or (can_fallback is not None and not can_fallback()):
                 raise
+            self._missing_models.add(model)
             fallback_models = [
                 fallback
                 for fallback in (
@@ -108,7 +174,7 @@ class GeminiProvider(LLMProvider):
                     _LAST_RESORT_FLASH_MODEL,
                     _MODEL_NOT_FOUND_FALLBACK_MODEL,
                 )
-                if fallback != model
+                if fallback != model and fallback not in self._missing_models
             ]
             last_error = exc
             for fallback_model in fallback_models:
@@ -124,6 +190,7 @@ class GeminiProvider(LLMProvider):
                         can_fallback is not None and not can_fallback()
                     ):
                         raise
+                    self._missing_models.add(fallback_model)
                     last_error = fallback_exc
             raise last_error
 
@@ -137,13 +204,6 @@ class GeminiProvider(LLMProvider):
         extended_thinking: bool = False,
     ) -> LLMResponse:
         target_model = model or self.config.default_model or _FLASH_FALLBACK_MODEL
-        fallback_models = [
-            candidate
-            for candidate in (_FLASH_FALLBACK_MODEL, _LAST_RESORT_FLASH_MODEL)
-            if candidate != target_model and candidate in self.config.available_models
-        ]
-        if target_model != _FLASH_FALLBACK_MODEL and _FLASH_FALLBACK_MODEL not in fallback_models:
-            fallback_models.insert(0, _FLASH_FALLBACK_MODEL)
 
         contents: list[types.Content] = []
         for msg in messages:
@@ -152,32 +212,38 @@ class GeminiProvider(LLMProvider):
                 types.Content(role=role, parts=[types.Part.from_text(text=msg.get("content", ""))])
             )
 
-        gen_cfg = types.GenerateContentConfig(
-            system_instruction=system_prompt or None,
-            temperature=self.config.temperature if temperature is None else temperature,
-            max_output_tokens=max_tokens or self.config.max_output_tokens,
-        )
-
         response_model = target_model
-        models_to_try = [target_model, *fallback_models]
+        answered = False
+        models_to_try = self._candidates(target_model)
         for candidate_model in models_to_try:
+            limit = self._time_limit(candidate_model, models_to_try)
             for attempt in range(_MAX_TEMPORARY_RETRIES + 1):
+                started = time.monotonic()
                 try:
                     async def generate_with_model(selected_model: str):
-                        return await self._call_with_client_fallback(
-                            lambda active_client: active_client.aio.models.generate_content(
-                                model=selected_model,
-                                contents=contents,
-                                config=gen_cfg,
-                            )
+                        gen_cfg = self._generation_config(
+                            selected_model, system_prompt, temperature, max_tokens, extended_thinking
+                        )
+                        return await asyncio.wait_for(
+                            self._call_with_client_fallback(
+                                lambda active_client: active_client.aio.models.generate_content(
+                                    model=selected_model,
+                                    contents=contents,
+                                    config=gen_cfg,
+                                )
+                            ),
+                            limit,
                         )
 
                     resp, response_model = await self._with_model_fallback(
                         candidate_model,
                         generate_with_model,
                     )
+                    answered = True
                     break
                 except Exception as exc:
+                    if attempt < _MAX_TEMPORARY_RETRIES and self._drop_thinking_setting(exc):
+                        continue
                     if not _is_temporary_api_error(exc):
                         raise
                     logger.exception(
@@ -186,13 +252,13 @@ class GeminiProvider(LLMProvider):
                         attempt + 1,
                         _MAX_TEMPORARY_RETRIES + 1,
                     )
-                    if attempt < _MAX_TEMPORARY_RETRIES:
-                        await asyncio.sleep(0.5 * (2**attempt))
-                    elif candidate_model == models_to_try[-1]:
+                    if await self._pause_before_retry(candidate_model, attempt, started, exc):
+                        continue
+                    if candidate_model == models_to_try[-1]:
                         raise
-            else:
-                continue
-            break
+                    break
+            if answered:
+                break
 
         raw_text = resp.text or ""
         thinking, answer = extract_thinking_and_answer(raw_text)
@@ -221,13 +287,6 @@ class GeminiProvider(LLMProvider):
         extended_thinking: bool = False,
     ) -> LLMResponse:
         target_model = model or self.config.default_model or _FLASH_FALLBACK_MODEL
-        fallback_models = [
-            candidate
-            for candidate in (_FLASH_FALLBACK_MODEL, _LAST_RESORT_FLASH_MODEL)
-            if candidate != target_model and candidate in self.config.available_models
-        ]
-        if target_model != _FLASH_FALLBACK_MODEL and _FLASH_FALLBACK_MODEL not in fallback_models:
-            fallback_models.insert(0, _FLASH_FALLBACK_MODEL)
         contents = [
             types.Content(
                 role="model" if msg.get("role") == "assistant" else "user",
@@ -235,19 +294,20 @@ class GeminiProvider(LLMProvider):
             )
             for msg in messages
         ]
-        gen_cfg = types.GenerateContentConfig(
-            system_instruction=system_prompt or None,
-            temperature=self.config.temperature if temperature is None else temperature,
-            max_output_tokens=max_tokens or self.config.max_output_tokens,
-        )
 
-        models_to_try = [target_model, *fallback_models]
+        models_to_try = self._candidates(target_model)
         for candidate_model in models_to_try:
+            limit = self._time_limit(candidate_model, models_to_try)
             for attempt in range(_MAX_TEMPORARY_RETRIES + 1):
+                started = time.monotonic()
                 emitted = False
                 chunks: list[str] = []
                 try:
                     async def stream_with_model(selected_model: str) -> None:
+                        gen_cfg = self._generation_config(
+                            selected_model, system_prompt, temperature, max_tokens, extended_thinking
+                        )
+
                         async def consume_stream(active_client: genai.Client) -> None:
                             nonlocal emitted
                             stream = active_client.aio.models.generate_content_stream(
@@ -255,11 +315,17 @@ class GeminiProvider(LLMProvider):
                                 contents=contents,
                                 config=gen_cfg,
                             )
+                            # The limit covers the wait for each piece, not the whole answer.
                             if inspect.isawaitable(stream):
-                                stream = await stream
+                                stream = await asyncio.wait_for(stream, limit)
                             if not hasattr(stream, "__aiter__"):
                                 raise TypeError("Gemini streaming API did not return an async iterator.")
-                            async for chunk in stream:
+                            pieces = stream.__aiter__()
+                            while True:
+                                try:
+                                    chunk = await asyncio.wait_for(pieces.__anext__(), limit)
+                                except StopAsyncIteration:
+                                    break
                                 text = chunk.text or ""
                                 if text:
                                     emitted = True
@@ -287,6 +353,8 @@ class GeminiProvider(LLMProvider):
                 except Exception as exc:
                     if emitted:
                         raise
+                    if attempt < _MAX_TEMPORARY_RETRIES and self._drop_thinking_setting(exc):
+                        continue
                     if not _is_temporary_api_error(exc):
                         raise
                     logger.exception(
@@ -295,10 +363,11 @@ class GeminiProvider(LLMProvider):
                         attempt + 1,
                         _MAX_TEMPORARY_RETRIES + 1,
                     )
-                    if attempt < _MAX_TEMPORARY_RETRIES:
-                        await asyncio.sleep(0.5 * (2**attempt))
-                    elif candidate_model == models_to_try[-1]:
+                    if await self._pause_before_retry(candidate_model, attempt, started, exc):
+                        continue
+                    if candidate_model == models_to_try[-1]:
                         raise
+                    break
 
         raise RuntimeError("Gemini streaming ended without a response.")
 
@@ -392,6 +461,8 @@ class GeminiProvider(LLMProvider):
 
 
 def _is_temporary_api_error(exc: Exception) -> bool:
+    if isinstance(exc, TimeoutError):
+        return True
     status_code = getattr(exc, "status_code", None)
     if status_code is None:
         status_code = getattr(exc, "code", None)
