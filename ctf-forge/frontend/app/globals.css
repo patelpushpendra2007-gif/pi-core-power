@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 10 10 15; --panel: 20 22 32; --line: 48 53 70; --ink: 228 233 242; --dim: 143 152 172;
+  --green: 57 255 156; --cyan: 56 214 255; --red: 255 107 122; --amber: 255 196 87;
+  color-scheme: dark;
+}
+.light {
+  --bg: 243 246 249; --panel: 255 255 255; --line: 207 214 224; --ink: 20 26 38; --dim: 86 97 117;
+  --green: 0 122 69; --cyan: 0 105 148; --red: 194 36 56; --amber: 146 92 0;
+  color-scheme: light;
+}
+
+@layer base {
+  html, body { height: 100%; }
+  body {
+    @apply bg-bg font-sans text-ink antialiased;
+    background-image:
+      radial-gradient(60rem 40rem at 85% -10%, rgb(var(--cyan) / 0.08), transparent 70%),
+      radial-gradient(50rem 40rem at -10% 110%, rgb(var(--green) / 0.07), transparent 70%);
+    background-attachment: fixed;
+  }
+  :focus-visible { outline: 2px solid rgb(var(--cyan)); outline-offset: 2px; border-radius: 4px; }
+  * { scrollbar-width: thin; scrollbar-color: rgb(var(--line)) transparent; }
+}
+
+@layer components {
+  .glass { @apply border border-line/70 bg-panel/60 backdrop-blur-xl; }
+  .field {
+    @apply w-full rounded-md border border-line bg-bg/60 px-3 py-2 text-sm text-ink placeholder:text-dim;
+  }
+  .skeleton { @apply animate-pulse rounded-md bg-line/40; }
+}
+
+.prose-chat { line-height: 1.65; overflow-wrap: anywhere; }
+.prose-chat > * + * { margin-top: 0.75rem; }
+.prose-chat h1, .prose-chat h2, .prose-chat h3 { font-weight: 650; margin-top: 1.25rem; }
+.prose-chat ul { list-style: disc; padding-left: 1.25rem; }
+.prose-chat ol { list-style: decimal; padding-left: 1.25rem; }
+.prose-chat a { color: rgb(var(--cyan)); text-decoration: underline; }
+.prose-chat :not(pre) > code { font-family: theme("fontFamily.mono"); font-size: 0.86em; background: rgb(var(--line) / 0.45); border-radius: 4px; padding: 0.1em 0.35em; }
+.prose-chat table { display: block; overflow-x: auto; }
+.prose-chat td, .prose-chat th { border: 1px solid rgb(var(--line)); padding: 0.3rem 0.6rem; }
+
+.hljs-keyword, .hljs-built_in, .hljs-selector-tag { color: rgb(var(--cyan)); }
+.hljs-string, .hljs-addition { color: rgb(var(--green)); }
+.hljs-number, .hljs-literal, .hljs-attr { color: rgb(var(--amber)); }
+.hljs-comment { color: rgb(var(--dim)); font-style: italic; }
+.hljs-deletion { color: rgb(var(--red)); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

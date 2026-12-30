@@ -1,0 +1,193 @@
+#!/opt/venv/bin/python3
+"""CyberChef-style decoding helper.
+
+  decode auto  <text|@file|->        try every decoder, recursively, best first
+  decode <op>  <text|@file|->        b64 b32 b58 b85 a85 hex bin oct dec url html
+                                     rot13 atbash morse reverse gunzip
+  decode caesar  <text>              all 25 shifts, ranked by English score
+  decode vigenere <key> <text>
+  decode xor     <hexkey|str> <text|@file>
+  decode xorbrute <text|@file>       single-byte XOR, best 5 keys (hex input is unhexed)
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import codecs
+import gzip
+import html
+import re
+import sys
+import urllib.parse
+import zlib
+from typing import Callable
+
+MORSE = dict(zip(
+    ".- -... -.-. -.. . ..-. --. .... .. .--- -.- .-.. -- -. --- .--. --.- .-. ... - ..- ...- .-- -..- -.-- --.. "
+    "----- .---- ..--- ...-- ....- ..... -.... --... ---.. ----. ..--.- -.--. -.--.-".split(),
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_{}"))
+B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+FLAG = re.compile(rb"[A-Za-z0-9_]{2,16}\{[ -z|~]{3,120}\}")
+COMMON = b"etaoinshrdlu ETAOINSHRDLU"
+
+
+def compact(data: bytes) -> bytes:
+    return re.sub(rb"\s+", b"", data)
+
+
+def padded(data: bytes, block: int) -> bytes:
+    data = compact(data)
+    return data + b"=" * (-len(data) % block)
+
+
+def b64(d: bytes) -> bytes:
+    return base64.b64decode(padded(d.translate(bytes.maketrans(b"-_", b"+/")), 4), validate=True)
+
+
+def b58(d: bytes) -> bytes:
+    n = 0
+    for ch in compact(d).decode():
+        n = n * 58 + B58.index(ch)
+    return n.to_bytes((n.bit_length() + 7) // 8, "big")
+
+
+def groups(base: int, pattern: bytes) -> Callable[[bytes], bytes]:
+    def inner(d: bytes) -> bytes:
+        parts = d.split()
+        if len(parts) == 1 and base == 2:
+            parts = re.findall(rb".{8}", parts[0])
+        if not parts or not all(re.fullmatch(pattern, p) for p in parts):
+            raise ValueError("wrong alphabet")
+        return bytes(int(p, base) for p in parts)
+    return inner
+
+
+def morse(d: bytes) -> bytes:
+    text = d.decode().replace("_", "-").strip()
+    if not re.fullmatch(r"[.\-/ \n]+", text):
+        raise ValueError("not morse")
+    return " ".join("".join(MORSE.get(c, "?") for c in w.split()) for w in text.split("/")).encode()
+
+
+def atbash(d: bytes) -> bytes:
+    low, up = bytes(range(97, 123)), bytes(range(65, 91))
+    return d.translate(bytes.maketrans(low + up, low[::-1] + up[::-1]))
+
+
+def shift(d: bytes, n: int) -> bytes:
+    return bytes((c - 97 + n) % 26 + 97 if 97 <= c < 123 else (c - 65 + n) % 26 + 65 if 65 <= c < 91 else c for c in d)
+
+
+def vigenere(key: str, d: bytes) -> bytes:
+    shifts, out, i = [ord(k) - 97 for k in key.lower() if k.isalpha()], bytearray(), 0
+    for c in d:
+        letter = chr(c).isascii() and chr(c).isalpha()
+        out += shift(bytes([c]), -shifts[i % len(shifts)]) if letter else bytes([c])
+        i += letter
+    return bytes(out)
+
+
+def gunzip(d: bytes) -> bytes:
+    return gzip.decompress(d) if d[:2] == b"\x1f\x8b" else zlib.decompress(d)
+
+
+OPS: dict[str, Callable[[bytes], bytes]] = {
+    "b64": b64, "b32": lambda d: base64.b32decode(padded(d.upper(), 8)), "b58": b58,
+    "b85": lambda d: base64.b85decode(compact(d)), "a85": lambda d: base64.a85decode(compact(d)),
+    "hex": lambda d: binascii.unhexlify(re.sub(rb"0x|\\x|[\s:,]", b"", d)),
+    "bin": groups(2, rb"[01]{7,8}"), "oct": groups(8, rb"[0-7]{2,3}"), "dec": groups(10, rb"\d{2,3}"),
+    "url": lambda d: urllib.parse.unquote_to_bytes(d), "html": lambda d: html.unescape(d.decode()).encode(),
+    "rot13": lambda d: codecs.encode(d.decode("latin1"), "rot13").encode("latin1"),
+    "atbash": atbash, "morse": morse, "reverse": lambda d: d[::-1], "gunzip": gunzip,
+}
+
+
+def score(d: bytes) -> float:
+    """Higher is more like plain text. A flag shape dominates."""
+    if not d:
+        return -1.0
+    printable = sum(32 <= c < 127 or c in (9, 10, 13) for c in d) / len(d)
+    return (10.0 if FLAG.search(d) else 0.0) + printable + sum(c in COMMON for c in d) / len(d)
+
+
+def auto(data: bytes, depth: int = 5) -> list[tuple[float, str, bytes]]:
+    found: dict[bytes, tuple[float, str]] = {}
+    queue: list[tuple[bytes, list[str]]] = [(data.strip(), [])]
+    while queue and len(found) < 400:
+        current, path = queue.pop(0)
+        for name, op in OPS.items():
+            if path and name == path[-1] and name in ("rot13", "atbash", "reverse"):
+                continue
+            try:
+                out = op(current)
+            except (ValueError, OSError, zlib.error, EOFError):
+                continue
+            if not out or out == current or out in found:
+                continue
+            value = score(out)
+            if value < 0.9 and out[:2] not in (b"\x1f\x8b", b"x\x9c"):
+                continue
+            steps = path + [name]
+            found[out] = (value - 0.02 * len(steps), " > ".join(steps))
+            if len(steps) < depth:
+                queue.append((out, steps))
+    return sorted(((v, p, o) for o, (v, p) in found.items()), reverse=True)[:8]
+
+
+def load(arg: str) -> bytes:
+    if arg == "-":
+        return sys.stdin.buffer.read()
+    if arg.startswith("@"):
+        with open(arg[1:], "rb") as fh:
+            return fh.read()
+    return arg.encode()
+
+
+def maybe_unhex(d: bytes) -> bytes:
+    body = compact(d)
+    return binascii.unhexlify(body) if len(body) % 2 == 0 and re.fullmatch(rb"[0-9a-fA-F]+", body) else d
+
+
+def xor(key: bytes, d: bytes) -> bytes:
+    return bytes(c ^ key[i % len(key)] for i, c in enumerate(d))
+
+
+def show(d: bytes) -> str:
+    return d.decode("utf-8", "backslashreplace")[:2000]
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2:
+        print(__doc__)
+        return 2
+    op, *rest = argv
+    if op == "auto":
+        for value, path, out in auto(load(rest[0])):
+            print(f"[{value:5.2f}] {path}: {show(out)}")
+    elif op == "caesar":
+        data = load(rest[0])
+        for value, n in sorted(((score(shift(data, n)), n) for n in range(1, 26)), reverse=True):
+            print(f"+{n:2d} [{value:.2f}] {show(shift(data, n))}")
+    elif op == "vigenere":
+        print(show(vigenere(rest[0], load(rest[1]))))
+    elif op == "xor":
+        hexkey = re.fullmatch(r"(?:0x)?((?:[0-9a-fA-F]{2})+)", rest[0])
+        key = binascii.unhexlify(hexkey[1]) if hexkey else rest[0].encode()
+        print(show(xor(key, maybe_unhex(load(rest[1])))))
+    elif op == "xorbrute":
+        data = maybe_unhex(load(rest[0]))
+        for value, k in sorted(((score(xor(bytes([k]), data)), k) for k in range(256)), reverse=True)[:5]:
+            print(f"key=0x{k:02x} [{value:.2f}] {show(xor(bytes([k]), data))}")
+    elif op in OPS:
+        print(show(OPS[op](load(rest[0]))))
+    else:
+        print(__doc__)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (ValueError, OSError, IndexError) as exc:
+        sys.exit(f"decode: {exc}")

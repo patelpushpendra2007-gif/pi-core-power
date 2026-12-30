@@ -1,0 +1,96 @@
+# Start everything:  docker compose up --build
+# Then open:         http://localhost:8080
+name: ctf-forge
+
+services:
+  web:
+    build:
+      context: ./frontend
+      args: { NODE_IMAGE: "${NODE_IMAGE:-node:22-alpine}", NGINX_IMAGE: "${NGINX_IMAGE:-nginx:1.28-alpine}" }
+    # Local only by default. Put HTTPS in front before you set BIND_ADDRESS=0.0.0.0.
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${PORT:-8080}:80"]
+    depends_on:
+      backend: { condition: service_healthy }
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+        WITH_EMBEDDINGS: ${WITH_EMBEDDINGS:-0}
+    environment:
+      FORGE_DATABASE_URL: postgresql+asyncpg://forge:${POSTGRES_PASSWORD:-forge-internal}@postgres:5432/forge
+      FORGE_JWT_SECRET: ${FORGE_JWT_SECRET:-}
+      FORGE_COOKIE_SECURE: ${FORGE_COOKIE_SECURE:-false}
+      FORGE_ALLOW_REGISTRATION: ${FORGE_ALLOW_REGISTRATION:-true}
+      FORGE_ALLOW_DOCKER_TARGETS: ${FORGE_ALLOW_DOCKER_TARGETS:-false}
+      FORGE_SANDBOX_RUNTIME: ${FORGE_SANDBOX_RUNTIME:-}
+      FORGE_SANDBOX_MEMORY_MB: ${FORGE_SANDBOX_MEMORY_MB:-4096}
+      FORGE_SANDBOX_CPUS: ${FORGE_SANDBOX_CPUS:-2}
+      FORGE_SANDBOX_IDLE_MINUTES: ${FORGE_SANDBOX_IDLE_MINUTES:-30}
+      FORGE_LLM_PROFILE: ${FORGE_LLM_PROFILE:-ollama}
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5-coder:7b}
+      VLLM_URL: ${VLLM_URL:-}
+      VLLM_MODEL: ${VLLM_MODEL:-}
+      API_BASE_URL: ${API_BASE_URL:-}
+      API_MODEL: ${API_MODEL:-}
+      API_KEY: ${API_KEY:-}
+    volumes:
+      - data:/data
+      - ./knowledge_base:/srv/knowledge_base:ro
+      # Only the backend gets the Docker socket, to create sandboxes. Sandboxes never see it.
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      postgres: { condition: service_healthy }
+      sandbox: { condition: service_completed_successfully }
+      egress: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    stop_grace_period: 30s   # time to remove the sandboxes
+    restart: unless-stopped
+
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    environment: { POSTGRES_USER: forge, POSTGRES_DB: forge, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-forge-internal}" }
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U forge"], interval: 3s, retries: 20 }
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    environment: { OLLAMA_CONTEXT_LENGTH: "16384" }   # keep equal to backend/config/llm.yaml
+    volumes: ["ollama:/root/.ollama"]
+    restart: unless-stopped
+    # NVIDIA GPU: remove the comment marks below.
+    # deploy: { resources: { reservations: { devices: [{ driver: nvidia, count: all, capabilities: [gpu] }] } } }
+
+  # Downloads the model once (about 4.7 GB), then exits.
+  ollama-pull:
+    image: ollama/ollama:latest
+    environment: { OLLAMA_HOST: "ollama:11434" }
+    entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 1; done; ollama pull ${OLLAMA_MODEL:-qwen2.5-coder:7b}"]
+    depends_on: [ollama]
+
+  # These two only build images. The backend starts containers from them.
+  sandbox:
+    image: ctf-forge/sandbox:latest
+    build:
+      context: ./sandbox
+      args: { WITH_GHIDRA: "${WITH_GHIDRA:-1}", WITH_ANGR: "${WITH_ANGR:-1}" }
+    entrypoint: ["/bin/true"]
+    network_mode: none
+  egress:
+    image: ctf-forge/egress:latest
+    build: ./sandbox/egress
+    entrypoint: ["/bin/true"]
+    network_mode: none
+
+volumes:
+  data:
+  postgres:
+  ollama:

@@ -1,0 +1,13 @@
+#!/bin/bash
+# forge-kill <exec-id>: kill every process started by that forge-run.
+[ -n "$1" ] || exit 2
+for _ in 1 2 3; do
+  found=0
+  for p in /proc/[0-9]*; do
+    if grep -qzx "FORGE_EXEC=$1" "$p/environ" 2>/dev/null; then
+      kill -KILL "${p#/proc/}" 2>/dev/null && found=1
+    fi
+  done
+  [ "$found" = 0 ] && break
+done
+exit 0

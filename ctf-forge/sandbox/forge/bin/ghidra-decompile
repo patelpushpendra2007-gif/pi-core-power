@@ -1,0 +1,12 @@
+#!/bin/bash
+# ghidra-decompile <binary> [function-substring]: headless decompile to stdout.
+set -e
+[ -x /opt/ghidra/support/analyzeHeadless ] || { echo "Ghidra is not in this image (built with WITH_GHIDRA=0). Use: r2 -A -q -c 'afl; pdf @ main' FILE" >&2; exit 1; }
+[ -f "$1" ] || { echo "usage: ghidra-decompile <binary> [function-substring]" >&2; exit 2; }
+P=$(mktemp -d); OUT="$P/out.c"; trap 'rm -rf "$P"' EXIT
+export _JAVA_OPTIONS="-Duser.home=$HOME -XX:-UsePerfData"
+if ! /opt/ghidra/support/analyzeHeadless "$P" proj -import "$1" -scriptPath /opt/forge/ghidra \
+     -postScript Decompile.java "$OUT" "${2:-}" -deleteProject >"$P/log" 2>&1 || [ ! -s "$OUT" ]; then
+  tail -20 "$P/log" >&2; exit 1
+fi
+cat "$OUT"

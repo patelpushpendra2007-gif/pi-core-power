@@ -1,0 +1,5 @@
+#!/bin/bash
+# forge-write <path> <byte-count>: read exactly N bytes from stdin into path.
+set -e
+mkdir -p -- "$(dirname -- "$1")"
+head -c "$2" > "$1"
