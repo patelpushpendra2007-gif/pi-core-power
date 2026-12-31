@@ -1,4 +1,4 @@
-"""Private fixed calculations for Web Practice. Receives only the ten sample strings."""
+"""Fixed Web Practice calculations. Input is JSON data, never executable text."""
 
 from __future__ import annotations
 
@@ -7,8 +7,57 @@ import json
 import re
 import sys
 from email.parser import Parser
+from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
+
+
+def example_results(payload: dict) -> list[list[str]]:
+    """A single validated exercise. Return its result and the intermediate calculation."""
+    kind, values = payload["kind"], payload["values"]
+    if kind in {"utf8", "length", "form", "json", "cache"}:
+        text = "".join(chr(n) for n in values)
+        if kind == "json":
+            collection = json.loads(text)
+            return [[str(len(collection)), "Array length" if isinstance(collection, list) else "Object key count"]]
+        if kind == "cache":
+            stored, current = text.split()
+            return [["304" if stored == current else "200", "ETags match" if stored == current else "ETags differ"]]
+        if kind == "form":
+            result = urlencode({"q": text}).replace("~", "%7E").replace("%2A", "*")
+            return [[result, "application/x-www-form-urlencoded"]]
+        if kind == "utf8":
+            octets = text.encode("utf-8")
+            return [[str(len(octets)), f"{len(text)} Unicode code points, {len(octets)} UTF-8 bytes"]]
+        units = len(text.encode("utf-16-le")) // 2
+        return [[str(units), f"{len(text)} Unicode code points, {units} UTF-16 code units"]]
+    if kind == "http":
+        status = HTTPStatus(values[0])
+        return [["true" if 200 <= status < 300 else "false", f"HTTP {status.value} {status.phrase}"]]
+    if kind in {"hex", "rgb"}:
+        rgb = "rgb({}, {}, {})".format(*values)
+        code = "#" + bytes(values).hex().upper()
+        return [[rgb, code] if kind == "hex" else [code, rgb]]
+    if kind == "box":
+        width, pad, border = values
+        pixels, formula = width + 2 * (pad + border), f"{width} + 2 x ({pad} + {border})"
+    elif kind == "grid":
+        width, columns, gap = values
+        available = width - (columns - 1) * gap
+        pixels = available / columns
+        formula = f"({width} - {columns - 1} x {gap}) / {columns}"
+    elif kind == "resize":
+        width, height, target = values
+        pixels, formula = target * height / width, f"{target} x {height} / {width}"
+    elif kind in {"rem", "em"}:
+        base, factor = values
+        pixels, formula = base * factor, f"{base} x {factor}"
+    elif kind in {"percent", "vw"}:
+        width, percent = values
+        pixels, formula = width * percent / 100, f"{width} x {percent} / 100"
+    else:
+        raise ValueError("Unsupported example")
+    return [[f"{pixels:.2f}".rstrip("0").rstrip(".") + "px", formula]]
 
 
 def python_results(samples: list[str]) -> list[list[str]]:
@@ -61,7 +110,7 @@ def chromium_results(samples: list[str]) -> list[list[str]]:
 
 
 if __name__ == "__main__":
-    jobs = {"chromium": chromium_results, "python": python_results}
+    jobs = {"chromium": chromium_results, "python": python_results, "example": example_results}
     if len(sys.argv) != 2 or sys.argv[1] not in jobs:
-        sys.exit("Expected chromium or python")
+        sys.exit("Unknown practice check")
     print(json.dumps(jobs[sys.argv[1]](json.load(sys.stdin))))

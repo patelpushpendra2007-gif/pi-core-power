@@ -274,6 +274,26 @@
       </select>
       <button type="button" aria-label="Close practice" id="practiceClose">×</button>
     </header>
+    <div id="practiceModes" role="group" aria-label="Choose a practice mode">
+      <button type="button" id="practiceSet" aria-pressed="true">Practice set</button>
+      <button type="button" id="practiceOwn" aria-pressed="false">Apna question</button>
+    </div>
+    <form id="practiceCustom" hidden>
+      <label id="practiceLabel" for="practiceInput">Apna sawaal likho</label>
+      <textarea id="practiceInput" rows="4" maxlength="500" required aria-describedby="practiceHelp"
+        placeholder="900px grid mein 3 equal columns aur 12px gap hai. Ek column kitna wide hai?"></textarea>
+      <p id="practiceHelp">Example values use karo. Links, passwords aur code mat daalo.</p>
+      <div class="practice-examples">
+        <label id="practiceSampleLabel" for="practiceExamples">Examples</label>
+        <select id="practiceExamples"></select>
+      </div>
+      <p id="practiceFormStatus" role="status"></p>
+      <div class="practice-submit">
+        <small>Browser + Python</small>
+        <button type="submit" id="practiceSubmit">Solve &amp; Show</button>
+      </div>
+    </form>
+    <div id="practiceRound">
     <div class="practice-meter">
       <progress id="practiceProgress" aria-label="Answered"></progress>
       <span id="practiceCount"></span>
@@ -295,6 +315,7 @@
       <button type="button" id="practiceAsk" hidden>Draft in chat</button>
       <button type="button" id="practiceNext" hidden>Next</button>
     </footer>
+    </div>
   </dialog>
 
   <!-- Drawer Modal for Memory Vault & Tools -->
@@ -311,6 +332,7 @@
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
   <script src="/static/web-practice-checks.js"></script>
+  <script src="/static/custom-practice.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/web-practice.js"></script>
 </body>

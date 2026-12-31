@@ -1,4 +1,4 @@
-"""Compare the browser's calculations with Python for the ten bundled examples."""
+"""Run bounded Web Practice calculations and compare the bundled answers."""
 
 from __future__ import annotations
 
@@ -22,15 +22,16 @@ _BROWSER_STEPS = (
     "304 simulation", "TextEncoder",
 )
 CHOICES = ("all", *(str(n) for n in range(1, 11)))
-USAGE = "Use `/web-basics solve 1` through `/web-basics solve 10`, or `/web-basics solve all`."
+USAGE = ("Use `/web-basics ask` followed by your question. For the quiz, use "
+         "`/web-basics solve 1` through `/web-basics solve 10`, or `/web-basics solve all`.")
 
 
 class PracticeError(Exception):
     """Only user-facing failure messages. Do not forward worker stderr into chat."""
 
 
-def _run(job: str, samples: list[str]) -> list[list[str]]:
-    if job not in ("python", "chromium"):
+def _run(job: str, samples: list[str] | dict) -> list[list[str]]:
+    if job not in ("python", "chromium", "example"):
         raise PracticeError("Unknown practice check.")
     keep = ("SYSTEMROOT", "WINDIR")
     if job == "chromium":
@@ -40,7 +41,7 @@ def _run(job: str, samples: list[str]) -> list[list[str]]:
     with tempfile.TemporaryDirectory(prefix="pcp-practice-") as scratch:
         env.update(TMP=scratch, TMPDIR=scratch, TEMP=scratch)
         try:
-            options = ["-I", "-S"] if job == "python" else ["-I"]
+            options = ["-I"] if job == "chromium" else ["-I", "-S"]
             proc = subprocess.run(
                 [sys.executable, *options, str(_WORKER), job],
                 input=json.dumps(samples), capture_output=True, encoding="utf-8", errors="replace",
@@ -54,9 +55,10 @@ def _run(job: str, samples: list[str]) -> list[list[str]]:
                     "Chromium could not run. Check the local Playwright installation and run "
                     "`python -m playwright install --only-shell chromium` in the project environment."
                 ) from exc
-            raise PracticeError("Python could not process the built-in examples.") from exc
+            raise PracticeError("Python could not complete the practice calculation.") from exc
     rows = json.loads(proc.stdout)
-    if not isinstance(rows, list) or len(rows) != len(samples) or not all(
+    expected = 1 if job == "example" else len(samples)
+    if not isinstance(rows, list) or len(rows) != expected or not all(
         isinstance(row, list) and len(row) == 2 and all(isinstance(v, str) for v in row)
         for row in rows
     ):

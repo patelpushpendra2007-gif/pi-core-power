@@ -176,7 +176,7 @@ class PCPOrchestrator:
         owner = current_access().owner
         # The owner's private project notes never go into a visitor's conversation.
         workspace_rules = self.get_workspace_rules() if owner else ""
-        practice_command = re.match(r"^\s*/web-basics\s+solve\b", text or "")
+        practice_command = re.match(r"^\s*/web-basics\s+(?:solve|ask)\b", text or "")
         skill, text = self.skills.split_command(text or "")
         if skill is not None and mode not in {"code", "ctf"} and skill.category == "ctf":
             mode = "ctf"
@@ -185,7 +185,7 @@ class PCPOrchestrator:
             workspace_rules += f"\n\nCompact Conversation Context:\n{compact_summary}"
         project_sources: list[SourceCitation] = []
         project: dict[str, Any] | None = None
-        if project_id:
+        if project_id and not practice_command:
             project = self.projects.get_project(project_id)
             if project["instructions"]:
                 workspace_rules += f"\n\nProject Instructions ({project['name']}):\n{project['instructions']}"
@@ -199,7 +199,7 @@ class PCPOrchestrator:
         # 0. Transcribe audio attachments if user sent voice without typed text
         user_text = (text or "").strip()
         for att in attachments:
-            if att.kind == "audio":
+            if att.kind == "audio" and not practice_command:
                 stt_res, trace = await self.tools.invoke("voice_stt", audio_path=att.path, language=preferred_language)
                 tool_traces.append(trace)
                 if stt_res.success and stt_res.text:
@@ -267,25 +267,36 @@ class PCPOrchestrator:
 
         # A fixed walkthrough never falls through to a model guess.
         if practice_command:
+            from pcp.custom_practice import solve_example
             from pcp.web_practice import PracticeError, USAGE, demonstrate
 
             lang_info = get_language_info("en" if preferred_language == "en" else "hinglish")
             match = re.fullmatch(r"solve\s+(all|[1-9]|10)", user_text)
+            example = None
             try:
                 if not skill or skill.source != "built-in":
                     raise PracticeError("The built-in web-basics skill is not enabled.")
-                if not match or attachments:
+                if attachments:
                     raise PracticeError(USAGE)
-                answer = await asyncio.to_thread(demonstrate, match[1], lang_info.code, practice_choices)
+                if match:
+                    answer = await asyncio.to_thread(demonstrate, match[1], lang_info.code, practice_choices)
+                elif re.match(r"ask\b|solve\s+(?!\d+\b|https?://)", user_text):
+                    parts = user_text.split(maxsplit=1)
+                    question = parts[1] if len(parts) == 2 else ""
+                    answer, example = await solve_example(question, self.brain, lang_info.code)
+                else:
+                    raise PracticeError(USAGE)
                 for role, content in (("user", "/web-basics " + user_text), ("assistant", answer)):
                     self.memory.record_turn(session_id=session_id, role=role, content=content,
                                             language=lang_info.code, user_id=user_id)
             except PracticeError as exc:
                 answer = str(exc)
-            await emit_token(answer)
+            if not example:
+                await emit_token(answer)
             return PCPResponse(
                 answer=answer, session_id=session_id, language=lang_info, safety=safety_in,
                 provider_used="local-practice" if current_access().local else "web-practice",
+                practice_example=example, model_used=used_models[-1].model if used_models else "",
                 skills_used=[skill.name] if skill else [],
                 latency_ms=_elapsed_ms(start_time), ttft_ms=first_token_ms or _elapsed_ms(start_time),
             )

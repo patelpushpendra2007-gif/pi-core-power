@@ -35,7 +35,7 @@ def test_shared_questions_and_hosted_copy():
         for language in ("en", "hinglish"):
             assert all(item[language][field] for field in ("question", "hint", "why"))
     for name in ("web-practice.json", "web-practice.css", "web-practice.js", "web-practice-checks.js",
-                 "app.js", "index.html"):
+                 "custom-practice.js", "app.js", "index.html"):
         assert (ROOT / "web" / name).read_bytes() == (ROOT / "public/static" / name).read_bytes()
     assert (ROOT / "web/index.html").read_bytes() == (ROOT / "public/index.html").read_bytes()
 

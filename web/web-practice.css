@@ -33,6 +33,32 @@
 .practice button:enabled:hover, .practice :focus-visible { border-color: var(--accent); }
 .practice button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #practiceClose { padding: 0 6px; font-size: 24px; border: none; background: transparent; }
+#practiceModes { display: none; }
+.practice-enabled #practiceModes {
+  display: flex;
+  background: #080f1b;
+  padding: 4px;
+  border-radius: 12px;
+  margin: 0 24px 18px;
+}
+#practiceModes button { background: none; color: #c4d2e9; border-color: transparent; flex: 1; padding: 8px 4px; }
+#practiceModes [aria-pressed="true"] { color: var(--accent); background: #192b42; border-color: #375879; }
+#practiceCustom { padding: 0 24px 22px; }
+#practiceLabel { display: block; font-size: 16px; font-weight: 600; }
+#practiceInput {
+  display: block; width: 100%; resize: vertical; line-height: 1.55;
+  margin-top: 10px; font: inherit; font-size: 16px; padding: 12px; min-height: 116px;
+}
+#practiceInput::placeholder { color: #889bb7; }
+#practiceHelp, #practiceFormStatus { font-size: 13px; color: #bbcae0; line-height: 1.5; margin: 8px 0 16px; }
+#practiceFormStatus { color: #ffcea3; }
+#practiceFormStatus:empty { display: none; }
+.practice-examples, .practice-submit { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.practice-examples label { font-size: 14px; }
+#practiceExamples { flex: 1; min-width: 0; }
+.practice-submit { margin-top: 22px; }
+.practice-submit small { color: #bbcae0; }
+#practiceSubmit { color: #061020; background: var(--accent); font-weight: 700; }
 .practice-meter { padding-block: 0; font: 12px monospace; color: #c4d2e9; }
 .practice progress { width: 0; flex: 1; height: 7px; accent-color: var(--accent); }
 .practice-body { padding: 22px 24px 0; }
@@ -97,6 +123,8 @@
 #practiceNext { margin-left: auto; background: var(--accent); color: #061020; font-weight: 700; }
 @media (max-width: 500px) {
   .practice header, .practice footer, .practice-body, .practice-meter { padding-inline: 16px; }
+  #practiceCustom { padding-inline: 16px; }
+  .practice-enabled #practiceModes { margin-inline: 16px; }
   .practice h2, .practice h3 { font-size: 16px; }
   .practice pre, #practiceOptions button { font-size: 13px; padding: 10px; }
 }

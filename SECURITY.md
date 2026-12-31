@@ -10,9 +10,13 @@ happened, and which version you used.
 - Only the owner can use files, the terminal, the sandbox, memory, projects, plugins and model settings. On your own
   computer that is anyone using it through `localhost`. On a server it needs `PCP_ACCESS_TOKEN`.
 - Visitors can only chat, with a limit for each visitor. Set `PCP_GUEST_CHAT=off` to stop that too.
-- Web Practice uses those same chat limits. The hosted browser sends ten choice letters for
-  comparison. Only bundled examples reach a fixed Python process on the server. Neither
-  commands nor URLs from visitors are passed to that process.
+- Web Practice uses the same chat limits. The quiz sends ten choice letters for comparison.
+  Custom questions use normal chat storage. For layout questions the configured model may
+  receive the question to identify the operation and numbers. A fixed Python process gets
+  only the bundled samples or a validated operation and bounded numbers or Unicode code points.
+  It runs without a shell. The browser checks custom results with built-in APIs and a blank,
+  script-free frame for CSS layout. Treat agreement as a learning aid. Both checks rely on
+  the same interpretation of the question.
 - `.env` files cannot be read through the app, and keys are removed from the terminal's environment.
 - Terminal commands that are more than simple inspection wait for approval.
 
