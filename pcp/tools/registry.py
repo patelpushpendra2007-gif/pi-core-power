@@ -18,6 +18,7 @@ from pcp.core.access import tool_allowed
 from pcp.core.types import ToolCallTrace
 from pcp.tools.api_connector import APIConnectorTool
 from pcp.tools.base import BaseTool, ToolResult
+from pcp.tools.code_meta import NemotronCodeTool
 from pcp.tools.ctf_tools import (
     CTFCipherTool,
     CTFDecodeTool,
@@ -227,6 +228,7 @@ def build_default_registry(
         CTFRSATool(),
         HashIdentifyTool(),
         FileTriageTool(workspace_service),
+        NemotronCodeTool(),
     ]
 
     # Reading attachments needs no heavy packages, so it works on Vercel too. PDF, Word and Excel
