@@ -1,0 +1,116 @@
+{
+  "flex_grid": [
+    "When does a layout call for grid instead of flex",
+    "Grid aur flex me rows columns ka kya scene hai"
+  ],
+  "flex_axes": [
+    "Which axis does justify-content affect",
+    "Flex ke andar div beech me kaise rakhu"
+  ],
+  "spacing": [
+    "Which spacing is on the outside of an element",
+    "CSS me padding aur margin ka basic farq"
+  ],
+  "box_sizing": [
+    "Does border box count the padding in the width",
+    "Card ki width padding se kyun badhi"
+  ],
+  "visibility": [
+    "I want to turn a box invisible but preserve the gap",
+    "Display none aur visibility hidden ka use batao"
+  ],
+  "position": [
+    "Sticky versus fixed on scroll",
+    "position absolute ko parent se kaise align karte hain"
+  ],
+  "specificity": [
+    "How are two competing CSS selectors resolved",
+    "id class me kiski priority zyada hai"
+  ],
+  "units": [
+    "How does a rem relate to the root element",
+    "Parent font ke hisaab se em kaise kaam karta hai"
+  ],
+  "media": [
+    "Responsive styles for different screen sizes",
+    "Media query me breakpoint kaise decide hota hai"
+  ],
+  "image_fit": [
+    "How do I avoid cutting my image with object fit",
+    "Photo ko crop kiye bina pura dikhana hai"
+  ],
+  "semantics": [
+    "What is the point of semantic markup",
+    "nav aur header tags kab use kare"
+  ],
+  "alt": [
+    "What alternative text should a purely decorative photo have",
+    "img ke alt ka importance samjha do"
+  ],
+  "label": [
+    "Is placeholder text a substitute for a label",
+    "Input ke id aur label ke for ko kaise milau"
+  ],
+  "button_link": [
+    "Should a page change use a link or a button",
+    "Action ke liye anchor ya button use karu"
+  ],
+  "viewport": [
+    "Why does my mobile page appear scaled down",
+    "Viewport wali meta line kyu chahiye"
+  ],
+  "get_post": [
+    "Why pick GET instead of POST in a search form",
+    "Form ki value address bar mein kyu aati hai"
+  ],
+  "cache": [
+    "When should caches validate a stale response",
+    "ETag se browser apni copy kaise check karta hai"
+  ],
+  "url": [
+    "Is the hash part included in a request",
+    "URL ke query aur fragment me kya farak"
+  ],
+  "json": [
+    "How do parse and stringify relate to each other",
+    "JSON array aur object me farak batao"
+  ],
+  "dom": [
+    "What exactly is the document object model in a browser",
+    "DOM aur source code me difference kyu aata hai"
+  ],
+  "events": [
+    "Why use a single delegated event handler",
+    "Event bubble aur capture samjhao"
+  ],
+  "script": [
+    "When does a deferred script execute",
+    "HTML me async aur defer ka comparison"
+  ],
+  "variables": [
+    "Are properties of a const object mutable",
+    "Let se block ke bahar access kyu nahi hota"
+  ],
+  "promise": [
+    "When does an async function return a promise",
+    "JS me await se kya hota hai"
+  ],
+  "other": [
+    "Why is the sky blue",
+    "Make a calendar app",
+    "What is CSS used for",
+    "Responsive images with srcset",
+    "What is web hosting",
+    "Mere code me error aa raha hai",
+    "Find a color scheme",
+    "Recommend a course",
+    "Convert this file",
+    "How do CSS animations start",
+    "How does the network work",
+    "Which router should I buy",
+    "Web page speed improve karo",
+    "What are React hooks",
+    "Page load time kaise kam karu",
+    "How do I install a browser"
+  ]
+}

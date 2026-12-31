@@ -1,0 +1,30 @@
+{
+  "model": "PCP Web Tutor v1",
+  "seed": 147,
+  "epochs": 24,
+  "training_questions": 324,
+  "topics": 24,
+  "features": 2455,
+  "min_score": 0.24,
+  "min_margin": 0.1,
+  "validation": {
+    "total": 64,
+    "in_scope": 48,
+    "correct_topic": 48,
+    "lessons_shown": 48,
+    "wrong_lesson": 0,
+    "out_of_scope": 16,
+    "correctly_declined": 16,
+    "overall_accuracy": 1.0
+  },
+  "test": {
+    "total": 120,
+    "in_scope": 96,
+    "correct_topic": 87,
+    "lessons_shown": 91,
+    "wrong_lesson": 4,
+    "out_of_scope": 24,
+    "correctly_declined": 21,
+    "overall_accuracy": 0.9
+  }
+}

@@ -1,4 +1,4 @@
-"""Interpret a web fundamentals question as a bounded calculation, never as code."""
+"""Handle Web Practice questions with a topic classifier or a bounded calculation."""
 
 from __future__ import annotations
 
@@ -9,11 +9,12 @@ import re
 from collections import Counter
 from http import HTTPStatus
 
+from pcp.tutor.model import lesson_for
 from pcp.web_practice import PracticeError, _HOSTED_SLOTS, _run
 
 _GUIDE = {
-    "en": "I couldn't identify a supported calculation. Include the dimensions, an HTTP status, a JSON collection or quoted text. Try a 900px grid with 3 equal columns and a 12px gap.",
-    "hinglish": "Calculation clear nahi hai. Dimensions, HTTP status, JSON array ya quotes mein text do. Jaise 900px grid mein 3 equal columns aur 12px gap hai. Ek column kitna wide hai?",
+    "en": "I couldn't find a clear match. Name a topic like Flexbox vs Grid, or give example values such as a 900px grid with 3 equal columns and a 12px gap.",
+    "hinglish": "Sawaal ka match clear nahi hai. Topic likho, jaise Flexbox aur Grid ka farak. Hisaab ke liye values do, jaise 900px grid mein 3 equal columns aur 12px gap.",
 }
 # Each entry explains the fixed calculation and its assumptions in both languages.
 _EXPLAIN = {
@@ -136,14 +137,19 @@ def _layout(q, numbers):
     return None, []
 
 
+def _validate_question(question, lang):
+    if not 1 <= len(question) <= 500 or re.search(
+        r"://|www\.|[<>\x00]|(?:^|\s)(?:curl|wget|sudo|powershell|password|token|cookie|secret|exploit|payload|flag|bypass|login)\b",
+        question.lower(),
+    ):
+        raise PracticeError(_GUIDE[lang])
+
+
 async def interpret(question, brain, lang):
     question = question.strip()
+    _validate_question(question, lang)
     q = question.lower()
     invalid = PracticeError(_GUIDE[lang])
-    if not 1 <= len(question) <= 500 or re.search(
-        r"://|www\.|[<>\x00]|(?:^|\s)(?:curl|wget|sudo|powershell|password|token|cookie|secret|exploit|payload|flag|bypass|login)\b", q
-    ):
-        raise invalid
     if "json" in q and re.search(r"\b(count|length|size|items?|keys?|kitn\w*|elements?)\b", q):
         data = re.search(r"\[.*\]|\{.*\}", question, re.S)
         if not data or len(data[0]) > 120:
@@ -225,6 +231,12 @@ def _calculate(task):
 
 
 async def solve_example(question, brain, lang):
+    # A written lesson never starts a worker or reports browser verification.
+    if not any(ch.isdigit() for ch in question):
+        _validate_question(question, lang)
+        lesson = lesson_for(question, lang)
+        if lesson:
+            return lesson, None
     kind, values = await interpret(question, brain, lang)
     task = {"kind": kind, "values": values}
     result, calculation = await asyncio.to_thread(_calculate, task)
