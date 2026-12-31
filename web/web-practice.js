@@ -101,6 +101,7 @@ async function practiceBrowserChoices(questions) {
 
   document.getElementById("openPractice").addEventListener("click", async () => {
     window.tutorLearning?.refresh();
+    window.tutorLearning?.sync();
     dialog.showModal();
     if (bank.length) {
       render();
@@ -202,7 +203,7 @@ async function practiceBrowserChoices(questions) {
       // Keep the existing draft, project and pending attachments out of this request.
       const response = await postJson("/api/chat", {
         message, session_id: session, preferred_language: lang.value,
-        tutor_hint: question ? window.tutorLearning?.predict(message) : undefined,
+        ...(question && window.tutorLearning ? await window.tutorLearning.prepare(message) : {}),
         practice_choices: question || state.auth.local_practice ? undefined : await practiceBrowserChoices(bank),
         mode: "balanced", multi_agent: false, verify: false,
       });

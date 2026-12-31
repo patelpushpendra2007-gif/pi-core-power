@@ -9,6 +9,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
+from pcp.tutor.discovery import LearnedLesson
+
 
 def utc_now_iso() -> str:
     """Return current UTC timestamp in ISO-8601 format."""
@@ -187,8 +189,9 @@ class WorkspaceChange(BaseModel):
 class TutorHint(BaseModel):
     """A device-local topic prediction for the current question only."""
 
-    topic: str = Field(pattern=r"^[a-z_]{1,32}$")
+    topic: str = Field(pattern=r"^(?:[a-z_]{1,32}|learned_[0-9a-f]{20})$")
     confirmed: bool = Field(default=False, strict=True)
+    lesson: LearnedLesson | None = None
 
 
 class TutorFeedback(BaseModel):
@@ -196,6 +199,7 @@ class TutorFeedback(BaseModel):
     personal: bool
     can_learn: bool
     titles: dict[str, str]
+    lesson: LearnedLesson | None = None
 
 
 class PracticeExample(BaseModel):

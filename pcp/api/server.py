@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from pcp import __app_name__, __version__
 from pcp.api.security import OWNER_COOKIE, SESSION_SECONDS, AccessPolicy, SecurityMiddleware, cookie_header
+from pcp.api.tutor_sync import install_sync
 from pcp.core.access import current_access
 from pcp.core.language import list_supported_languages
 from pcp.core.orchestrator import PCPOrchestrator
@@ -30,6 +31,7 @@ class ChatRequest(BaseModel):
     message: str = Field(max_length=200_000)
     practice_choices: str | None = Field(default=None, max_length=10, pattern=r"^[ABC]{10}$")
     tutor_hint: TutorHint | None = None
+    learn_topics: bool = False
     session_id: str = "default"
     user_id: str = "default"
     preferred_language: str | None = None
@@ -194,6 +196,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
     # No CORS headers: the Web Studio is served from this origin, and no other site should call the API.
     app.add_middleware(SecurityMiddleware, policy=policy)
     app.state.pcp = pcp_engine
+    install_sync(app, pcp_engine, policy)
 
     @app.post("/api/auth/login")
     async def login(req: LoginRequest) -> JSONResponse:
@@ -216,6 +219,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
             "owner": current_access().owner,
             "local_practice": current_access().local and enabled,
             "practice_enabled": enabled,
+            "tutor_sync": enabled and app.state.tutor_store is not None,
             "login_available": bool(policy.token),
             "guest_chat": policy.guest_chat,
             "hosted": policy.hosted,
@@ -335,6 +339,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
                 text=req.message,
                 practice_choices=req.practice_choices,
                 tutor_hint=req.tutor_hint,
+                learn_topics=req.learn_topics,
                 session_id=req.session_id,
                 user_id=req.user_id,
                 attachments=req.attachments,
@@ -381,6 +386,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
                         text=req.message,
                         practice_choices=req.practice_choices,
                         tutor_hint=req.tutor_hint,
+                        learn_topics=req.learn_topics,
                         session_id=req.session_id,
                         user_id=req.user_id,
                         attachments=req.attachments,

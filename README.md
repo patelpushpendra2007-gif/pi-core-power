@@ -34,7 +34,7 @@ Select **Apna question** or **My question**, enter one concept question or calcu
 For concept questions, **PCP Web Tutor v1** runs on the app server. A trained classifier selects
 a written explanation and example from 24 topics in English and Hinglish. Look for its model
 name under the reply. It can miss a topic or choose a related one. Try naming the specific
-concept if that happens. The model uses no chat history, API key or external inference service.
+concept if that happens. This base classifier runs without an external inference service.
 See the [training data, measured results and rebuild instructions](training/web_tutor/README.md).
 
 #### Auto-learning
@@ -43,18 +43,41 @@ See the [training data, measured results and rebuild instructions](training/web_
 default. It applies to concept questions from the panel and `/web-basics ask` in chat.
 After a strong topic prediction that also matches a unique lesson in the reference text,
 the browser learns the wording. Try asking *CSS Grid or flexbox for mosaic tiles?*
-and then *Mosaic tiles*. Look for **Learned in this browser** and **Used browser learning**.
+and then *Mosaic tiles*. Look for **Learned in this browser** and **Used saved learning**.
+
+For a new web concept, try *What does the IntersectionObserver API do in a browser?*
+When the base match is weak, the configured AI provider can draft a bilingual lesson and
+review it in a second call. These calls send the question to the provider and can cost
+money. A lesson that passes both checks appears as **Web Tutor · AI lesson**. Future
+matches use **Web Tutor · saved lesson**. Check important details yourself. If the
+provider is unavailable or declines, the tutor falls back to the base lessons or asks
+for a clearer question. Expand the example count to see your new topics.
 
 If a topic is wrong or missing, choose one under the reply and click **Teach** or
 **Sikhao**. Choose **None of these** to teach the tutor to decline a similar question.
 Your correction applies to future matches. You can pause both learning and personalization,
 undo the last update, or clear the saved examples from the question panel.
-This changes how the existing lessons are selected. It leaves the shared model and
-general chat provider unchanged.
+Your personal examples and lessons leave the shared model weights unchanged.
 
-Up to 64 active examples and one undo snapshot stay in this site's browser storage.
-They survive reloads until cleared or evicted. People sharing the same browser profile
-and access role share this learning. It does not sync between devices. Use sample data only.
+#### Device sync
+
+Existing examples stay in this browser until you opt in. The browser keeps one undo
+snapshot. New examples no longer evict older ones based on a fixed count.
+
+1. From **Web Practice → My question → Device sync**, choose **Start sync** on one device.
+2. Use **Show code** and save it privately. Anyone with this code can read and edit the
+   learning profile. You need a paired browser or the code to recover access.
+3. Enter that code on your other device and choose **Connect**. This merges its existing
+   examples with the server profile. Wait for **Synced**.
+
+The app syncs after edits and before concept questions, with retries when connectivity
+returns. Use **Sync now** to refresh manually. **Unlink** removes the browser copy.
+**Clear** on a linked device clears the shared learning at the next successful sync.
+Browser quotas and a 2 MB serialized server profile limit apply. Use sample data only.
+
+Development uses SQLite under `data/`. For Vercel deployments connect a private
+[Blob store](https://vercel.com/docs/vercel-blob/private-storage) to the project and
+redeploy. Without a store, browser learning still works.
 
 #### Calculations
 

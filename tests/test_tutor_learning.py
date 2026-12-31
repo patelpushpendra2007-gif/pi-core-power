@@ -145,7 +145,8 @@ def test_browser_learning_lifecycle():
                                     {tutor_feedback:meta});
             }
         }""", meta)
-        assert page.locator("#learningSummary").text_content().startswith("64 ")
+        assert page.locator("#learningSummary").text_content().startswith("72 ")
+        assert predict(QUESTION)["topic"] == TOPIC
         assert predict() is None
         page.evaluate("localStorage.setItem('pcp-web-tutor-learning-v1-guest', 'broken')")
         assert predict() is None

@@ -152,6 +152,7 @@ class PCPOrchestrator:
         on_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
         practice_choices: str | None = None,
         tutor_hint: TutorHint | None = None,
+        learn_topics: bool = False,
     ) -> PCPResponse:
         start_time = time.perf_counter()
         used_models = track_models()
@@ -288,17 +289,21 @@ class PCPOrchestrator:
                 elif re.match(r"ask\b|solve\s+(?!\d+\b|https?://)", user_text):
                     parts = user_text.split(maxsplit=1)
                     question = parts[1] if len(parts) == 2 else ""
-                    answer, example, feedback = await answer_practice(question, self.brain, lang_info.code, tutor_hint)
+                    answer, example, feedback = await answer_practice(
+                        question, self.brain, lang_info.code, tutor_hint, learn_topics)
                     if feedback and feedback["topic"] == "other":
                         # Offer local teaching controls without retaining unmatched text in chat history.
                         raise PracticeError(answer)
-                    if feedback:
+                    if feedback and feedback.get("lesson"):
+                        practice_model = "Web Tutor · saved lesson" if feedback["personal"] else "Web Tutor · AI lesson"
+                    elif feedback:
                         practice_model = tutor_name
                 else:
                     raise PracticeError(USAGE)
-                for role, content in (("user", "/web-basics " + user_text), ("assistant", answer)):
-                    self.memory.record_turn(session_id=session_id, role=role, content=content,
-                                            language=lang_info.code, user_id=user_id)
+                if not feedback or not feedback.get("lesson"):
+                    for role, content in (("user", "/web-basics " + user_text), ("assistant", answer)):
+                        self.memory.record_turn(session_id=session_id, role=role, content=content,
+                                                language=lang_info.code, user_id=user_id)
             except PracticeError as exc:
                 answer = str(exc)
             if not example:
