@@ -21,6 +21,7 @@ from pcp.core.clarifier import AmbiguityClarifier
 from pcp.core.identity import build_system_prompt
 from pcp.core.language import detect_language, get_language_info
 from pcp.core.access import current_access
+from pcp.core.ctf_scope import build_scope, reset_scope, set_scope
 from pcp.core.types import (
     AgentStep,
     AgentTaskProgress,
@@ -94,6 +95,27 @@ class PCPOrchestrator:
         self.verifier = VerificationEngine(self.config, self.brain, self.tools)
         self.multi_agent = MultiAgentCoordinator(self.config, self.brain, self.tools)
 
+    @staticmethod
+    def _build_ctf_scope(user_text: str, ctf_scope: dict[str, Any] | None):
+        """Authorize the web-CTF target the owner named, in an explicit scope or in their message.
+
+        The owner's own input is the authorization: the host they type is the only one the agent
+        may reach. The model cannot widen it, because the scope is built here, outside the loop.
+        """
+        ctf_scope = ctf_scope or {}
+        target = str(ctf_scope.get("target_url", "")).strip()
+        if not target:
+            found = re.search(r"https?://[^\s<>\"'`]+", user_text or "")
+            target = found.group(0) if found else ""
+        extra = ctf_scope.get("in_scope_hosts")
+        extra = [str(h) for h in extra] if isinstance(extra, list) else []
+        return build_scope(
+            target,
+            extra_hosts=extra,
+            flag_format=str(ctf_scope.get("flag_format", "")),
+            max_turns=int(ctf_scope.get("max_turns", 24) or 24),
+        )
+
     def get_workspace_rules(self) -> str:
         """Read optional project instructions without exposing environment files."""
         rules_path = self.workspace.resolve("PCP_RULES.md")
@@ -147,6 +169,7 @@ class PCPOrchestrator:
         extended_thinking: bool = False,
         response_style: str = "normal",
         project_id: str | None = None,
+        ctf_scope: dict[str, Any] | None = None,
         on_token: Callable[[str], Awaitable[None]] | None = None,
         on_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> PCPResponse:
@@ -173,11 +196,24 @@ class PCPOrchestrator:
         task_checklist: list[AgentTaskProgress] = []
         workspace_changes: list[WorkspaceChange] = []
         owner = current_access().owner
+        if mode == "webctf" and not owner:
+            refusal = (
+                "The Web CTF agent sends live HTTP requests to an authorized lab target, so it is "
+                "available only to the signed-in owner. Please sign in to use it."
+            )
+            return PCPResponse(
+                answer=refusal,
+                session_id=session_id,
+                latency_ms=_elapsed_ms(start_time),
+                ttft_ms=_elapsed_ms(start_time),
+            )
         # The owner's private project notes never go into a visitor's conversation.
         workspace_rules = self.get_workspace_rules() if owner else ""
         skill, text = self.skills.split_command(text or "")
-        if skill is not None and mode not in {"code", "ctf"} and skill.category == "ctf":
-            mode = "ctf"
+        if skill is not None and mode not in {"code", "ctf", "webctf"} and skill.category == "ctf":
+            # The owner invoking /web-ctf gets the live, scope-locked web agent; everyone else
+            # (and every other ctf skill) gets the offline file/crypto CTF solver.
+            mode = "webctf" if (skill.name == "web-ctf" and owner) else "ctf"
         compact_summary = self.memory.short_term.get_summary(session_id)
         if compact_summary:
             workspace_rules += f"\n\nCompact Conversation Context:\n{compact_summary}"
@@ -189,7 +225,8 @@ class PCPOrchestrator:
                 workspace_rules += f"\n\nProject Instructions ({project['name']}):\n{project['instructions']}"
 
         active_skills = [skill] if skill is not None else self.skills.select(text)
-        if mode == "ctf" and (solver := self.skills.get("ctf-solver")) and solver not in active_skills:
+        preferred_skill = "web-ctf" if mode == "webctf" else ("ctf-solver" if mode == "ctf" else "")
+        if preferred_skill and (solver := self.skills.get(preferred_skill)) and solver not in active_skills:
             active_skills = [solver, *active_skills]
         if active_skills:
             workspace_rules += f"\n\n{render_skills(active_skills)}"
@@ -346,7 +383,7 @@ class PCPOrchestrator:
             )
 
         # 5. Ambiguity Clarifier
-        agent_mode = mode in {"code", "ctf"} and not route.is_critical and self.brain.has_active_provider()
+        agent_mode = mode in {"code", "ctf", "webctf"} and not route.is_critical and self.brain.has_active_provider()
         if not skip_clarification and not route.is_critical and not agent_mode and skill is None:
             is_ambig, questions = self.clarifier.inspect(
                 text=user_text,
@@ -389,6 +426,9 @@ class PCPOrchestrator:
 
         if agent_mode:
             files = "\n".join(f"- {att.path}" for att in attachments)
+            scope_token = None
+            if mode == "webctf":
+                scope_token = set_scope(self._build_ctf_scope(user_text, ctf_scope))
             try:
                 outcome = await self.code_agent.run(
                     user_text,
@@ -406,6 +446,9 @@ class PCPOrchestrator:
             except Exception as exc:
                 logger.exception("The coding agent stopped")
                 outcome = CodeAgentResult(answer=f"The agent stopped before it finished: {exc}")
+            finally:
+                if scope_token is not None:
+                    reset_scope(scope_token)
             draft_answer = outcome.answer
             tool_traces.extend(outcome.traces)
             agent_steps.extend(outcome.steps)

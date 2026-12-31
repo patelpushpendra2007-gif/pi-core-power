@@ -158,7 +158,7 @@ class ToolCallTrace(BaseModel):
 class AgentStep(BaseModel):
     """Structured telemetry for an agent step in Multi-Agent Mode."""
 
-    agent_name: Literal["Planner", "Researcher", "Coder", "Critic", "Coding agent", "CTF solver"]
+    agent_name: Literal["Planner", "Researcher", "Coder", "Critic", "Coding agent", "CTF solver", "Web CTF solver"]
     action: str
     output: str
     status: Literal["completed", "revised", "failed"] = "completed"

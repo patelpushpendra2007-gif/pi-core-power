@@ -19,6 +19,7 @@ from pcp.core.types import ToolCallTrace
 from pcp.tools.api_connector import APIConnectorTool
 from pcp.tools.base import BaseTool, ToolResult
 from pcp.tools.ctf_tools import CTFDecodeTool, CTFRSATool, FileTriageTool, HashIdentifyTool
+from pcp.tools.web_ctf_tools import HttpProbeTool
 from pcp.tools.web_tools import WebReadTool, WebSearchTool
 
 _EXTERNAL_TOOL_TIMEOUT_SECONDS = 3.0
@@ -214,6 +215,9 @@ def build_default_registry(
         CTFRSATool(),
         HashIdentifyTool(),
         FileTriageTool(workspace_service),
+        # Owner-only (category "webctf", outside the guest set): the scope-locked raw HTTP
+        # probe for authorized web-CTF labs. httpx is a core dependency, so it runs on Vercel.
+        HttpProbeTool(),
     ]
 
     # Reading attachments needs no heavy packages, so it works on Vercel too. PDF, Word and Excel

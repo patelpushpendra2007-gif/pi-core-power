@@ -201,7 +201,7 @@ def ask(
     prompt: str = typer.Argument(..., help="Prompt to send to PCP 6.1"),
     team: bool = typer.Option(False, "--team", "-t", help="Use Multi-Agent Mode"),
     verify: bool = typer.Option(False, "--verify", "-v", help="Force Verification Engine"),
-    mode: str = typer.Option("balanced", "--mode", "-m", help="critical, balanced, deep, code or ctf"),
+    mode: str = typer.Option("balanced", "--mode", "-m", help="critical, balanced, deep, code, ctf or webctf"),
 ) -> None:
     """Run a single prompt through PCP 6.1 and exit."""
     pcp_engine = PCPOrchestrator()
