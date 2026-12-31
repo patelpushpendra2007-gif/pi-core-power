@@ -15,6 +15,20 @@ Open source under the [MIT licence](LICENSE). Live demo: <https://pi-core-power-
 | **Best / Balanced / Fast** | One click picks a model tier. Each answer shows the model that really replied. |
 | **Kilo Code** | Use Kilo Gateway models here, or use PCP's skills and CTF tools inside Kilo Code. |
 
+### Practice web fundamentals
+
+Select **Web Practice** at the top of Web Studio for ten short exercises in Hinglish or English.
+Predict how the browser handles links, forms, HTML, JSON, redirects, caching and UTF-8.
+Use **Hint** before answering or **Retry missed** after the round. Closing the panel keeps
+your place until you reload the page. Practice uses a static question set and needs no model or API key.
+
+To run the same questions in a terminal from a project checkout, use `pcp web-practice`
+or `pcp web-practice --lang en`. On Windows, use `.\pcp.cmd web-practice`.
+
+For an explanation from your configured chat model, select **Draft in chat** after an answer
+or type `/web-basics 304 milne par bhi browser mein article kaise dikhta hai?`
+Review the message and press Send when ready. The quiz does not share your score with chat.
+
 ### Add a skill
 
 Create `skills/my-skill/SKILL.md` in your workspace, then restart PCP:
