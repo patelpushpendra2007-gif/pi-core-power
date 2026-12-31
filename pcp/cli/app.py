@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any, Optional
 
@@ -14,7 +15,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from pcp import __app_name__, __version__
-from pcp.config.loader import load_config
+from pcp.config.loader import find_project_root, load_config
 from pcp.core.language import list_supported_languages
 from pcp.core.orchestrator import PCPOrchestrator
 from pcp.core.types import Attachment, PCPResponse
@@ -242,6 +243,49 @@ def doctor() -> None:
     table.add_row("Supported Languages", str(len(list_supported_languages())))
     table.add_row("ChromaDB Memories", str(len(pcp_engine.memory.long_term.list_memories())))
     console.print(table)
+
+
+@app.command()
+def web_practice(
+    lang: str = typer.Option("hinglish", "--lang", "-l", help="hinglish or en"),
+) -> None:
+    """Practice web fundamentals from the studio's question set without an API key."""
+    if lang not in {"hinglish", "en"}:
+        raise typer.BadParameter("Use --lang hinglish or --lang en.")
+    bank = find_project_root() / "web" / "web-practice.json"
+    if not bank.is_file():
+        _fail("Run web-practice from a Pi Core Power checkout with web/web-practice.json.")
+    questions = json.loads(bank.read_text(encoding="utf-8"))
+    missed = []
+    console.print("Web Practice   |   A/B/C to answer, H for a hint, Q to quit", style="bold cyan")
+    for number, item in enumerate(questions, 1):
+        copy = item[lang]
+        console.print(f"\n{number}/{len(questions)}  {item['topic']}", style="bold cyan")
+        console.print(item["sample"], markup=False, highlight=False)
+        console.print(copy["question"], markup=False)
+        for key, option in zip("ABC", item["options"]):
+            console.print(f"  {key}  {option}", markup=False, highlight=False)
+        while True:
+            try:
+                choice = console.input("A/B/C | H | Q > ").strip().upper()
+            except (EOFError, KeyboardInterrupt):
+                return
+            if choice == "Q":
+                return
+            if choice == "H":
+                console.print(copy["hint"], style="yellow", markup=False)
+            if choice in ("A", "B", "C"):
+                break
+        correct = "ABC"[item["correct"]]
+        if choice != correct:
+            missed.append(item["topic"])
+            console.print(f"Answer: {correct}", style="yellow")
+        else:
+            console.print("Correct!", style="green")
+        console.print(copy["why"], markup=False, highlight=False)
+    console.print(f"\nScore {len(questions) - len(missed)}/{len(questions)}", style="bold cyan")
+    if missed:
+        console.print("Review " + ", ".join(missed), markup=False)
 
 
 @app.command()

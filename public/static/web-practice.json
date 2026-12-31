@@ -1,0 +1,202 @@
+[
+  {
+    "topic": "URL fragments",
+    "sample": "https://learn.example/guide?lang=hi#forms",
+    "options": [
+      "/guide#forms",
+      "/guide?lang=hi",
+      "/guide?lang=hi#forms"
+    ],
+    "correct": 1,
+    "en": {
+      "question": "Which request target goes in a direct HTTP/1.1 GET?",
+      "hint": "Which part is a bookmark inside the page?",
+      "why": "The path and query go to the server. The browser uses #forms to find a section on the page."
+    },
+    "hinglish": {
+      "question": "Direct HTTP/1.1 GET mein kaunsa request target jaayega?",
+      "hint": "Page ke andar ka bookmark kaunsa hissa hai?",
+      "why": "Path aur query server ko jaate hain. Browser #forms se page ke andar section dhoondhta hai."
+    }
+  },
+  {
+    "topic": "Relative links",
+    "sample": "Page   https://learn.example/notes/start.html\nLink   next.html",
+    "options": [
+      "/next.html",
+      "/notes/start.html/next.html",
+      "/notes/next.html"
+    ],
+    "correct": 2,
+    "en": {
+      "question": "With no base element, which path does the link open?",
+      "hint": "Find the last slash in the page address.",
+      "why": "A relative filename replaces start.html in the current directory. A leading slash would start at the site root."
+    },
+    "hinglish": {
+      "question": "Base element nahi hai. Link kaunsa path kholega?",
+      "hint": "Page ke address mein aakhri slash dekho.",
+      "why": "Relative filename current folder mein start.html ki jagah leta hai. Shuru mein slash hota toh link site ki root se banta."
+    }
+  },
+  {
+    "topic": "GET forms",
+    "sample": "<form method=\"get\" action=\"/books\">\n  <input name=\"q\" value=\"Web Basics\">\n</form>",
+    "options": [
+      "/books?q=Web+Basics",
+      "/books#q=Web+Basics",
+      "/books?name=q"
+    ],
+    "correct": 0,
+    "en": {
+      "question": "Which path and query would the form produce on submit?",
+      "hint": "The input name becomes the key. Think about spaces in form data.",
+      "why": "GET form fields go into the query after ?. The field is named q and the space becomes +."
+    },
+    "hinglish": {
+      "question": "Submit hone par form se kaunsa path aur query banenge?",
+      "hint": "Input ka name key banta hai. Form data mein space ka kya hota hai?",
+      "why": "GET form ke fields ? ke baad query mein aate hain. Key q hai aur space ki jagah + aata hai."
+    }
+  },
+  {
+    "topic": "Form decoding",
+    "sample": "new URLSearchParams(\"q=A%2BB+C\").get(\"q\")",
+    "options": [
+      "A+B C",
+      "A+B+C",
+      "A B C"
+    ],
+    "correct": 0,
+    "en": {
+      "question": "Which value does the browser return?",
+      "hint": "A literal + in the encoded string and %2B have different meanings.",
+      "why": "In this format, + stands for a space. The encoded %2B represents a real plus sign."
+    },
+    "hinglish": {
+      "question": "Browser kaunsi value return karega?",
+      "hint": "Encoded string mein + aur %2B ka matlab alag hai.",
+      "why": "Is format mein + ka matlab space hai. %2B se asli plus sign milta hai."
+    }
+  },
+  {
+    "topic": "HTML text",
+    "sample": "<p>Tea &amp; toast</p>",
+    "options": [
+      "Tea &amp; toast",
+      "Tea & toast",
+      "Tea toast"
+    ],
+    "correct": 1,
+    "en": {
+      "question": "What text appears in the paragraph?",
+      "hint": "The HTML parser recognizes named character references.",
+      "why": "The parser turns &amp; into one ampersand. The visible text differs from the HTML source."
+    },
+    "hinglish": {
+      "question": "Paragraph mein kaunsa text dikhega?",
+      "hint": "HTML parser named character references ko pehchanta hai.",
+      "why": "Parser &amp; ko ek & mein badalta hai. Isliye source aur screen par text alag dikhte hain."
+    }
+  },
+  {
+    "topic": "JSON types",
+    "sample": "const item = JSON.parse('{\"qty\":\"12\"}');\nitem.qty + 1",
+    "options": [
+      "13",
+      "\"13\"",
+      "\"121\""
+    ],
+    "correct": 2,
+    "en": {
+      "question": "What does the last JavaScript expression return?",
+      "hint": "Look at the quotes around 12.",
+      "why": "JSON.parse preserves the string. Adding 1 to that string joins the text. Number(item.qty) + 1 would give 13."
+    },
+    "hinglish": {
+      "question": "Aakhri JavaScript expression kya return karega?",
+      "hint": "12 ke aas-paas ke quotes dekho.",
+      "why": "JSON.parse ke baad bhi qty string hai. + yahan text jodta hai. Number(item.qty) + 1 karne par 13 milta."
+    }
+  },
+  {
+    "topic": "Media types",
+    "sample": "HTTP/1.1 200 OK\nContent-Type: application/json\nContent-Length: 2\n\n{}",
+    "options": [
+      "Accept",
+      "Content-Type",
+      "Content-Length"
+    ],
+    "correct": 1,
+    "en": {
+      "question": "Which header declares the media type of this response body?",
+      "hint": "One header describes the format. Another counts bytes.",
+      "why": "Content-Type identifies the format as JSON. Content-Length gives the byte count. A request can use Accept to express a preference."
+    },
+    "hinglish": {
+      "question": "Is response ki body ka media type kaunsa header batata hai?",
+      "hint": "Ek header format batata hai, doosra bytes ginta hai.",
+      "why": "Content-Type se JSON format pata chalta hai. Content-Length bytes ginta hai. Request mein Accept se preferred format bata sakte hain."
+    }
+  },
+  {
+    "topic": "Redirects",
+    "sample": "POST /orders HTTP/1.1\n\nHTTP/1.1 303 See Other\nLocation: /receipt",
+    "options": [
+      "POST /receipt",
+      "GET /orders",
+      "GET /receipt"
+    ],
+    "correct": 2,
+    "en": {
+      "question": "After a POST, how does a browser follow this 303 response?",
+      "hint": "Look at both the status code and the destination.",
+      "why": "After this POST, 303 tells the browser to retrieve the receipt with GET. Location supplies its address."
+    },
+    "hinglish": {
+      "question": "POST ke baad browser is 303 response ko kaise follow karega?",
+      "hint": "Status code aur destination dono dekho.",
+      "why": "Is POST ke baad 303 se browser receipt ko GET karta hai. Receipt ka address Location mein hai."
+    }
+  },
+  {
+    "topic": "Cache validation",
+    "sample": "GET /article HTTP/1.1\nIf-None-Match: \"v3\"\n\nHTTP/1.1 304 Not Modified\nETag: \"v3\"",
+    "options": [
+      "New response body",
+      "Location header",
+      "Cached copy"
+    ],
+    "correct": 2,
+    "en": {
+      "question": "The browser has a saved copy. Where does the displayed article come from?",
+      "hint": "Does a 304 response carry the article body?",
+      "why": "The matching validator lets the browser reuse its saved article. This 304 has no body."
+    },
+    "hinglish": {
+      "question": "Browser ke paas saved copy hai. Dikh raha article kahaan se aaya?",
+      "hint": "Kya 304 response ke saath article ki body aati hai?",
+      "why": "Validator match hua, isliye browser ne saved article dikhaya. Is 304 ke saath koi body nahi aayi."
+    }
+  },
+  {
+    "topic": "UTF-8 bytes",
+    "sample": "new TextEncoder().encode(\"A\\u03C0\").length",
+    "options": [
+      "2",
+      "3",
+      "4"
+    ],
+    "correct": 1,
+    "en": {
+      "question": "How many UTF-8 bytes does this expression count?",
+      "hint": "The escape represents one Greek letter, pi. Characters can take different numbers of bytes.",
+      "why": "A uses one byte and Greek lowercase pi uses two. The two characters take three UTF-8 bytes."
+    },
+    "hinglish": {
+      "question": "Yeh expression kitne UTF-8 bytes ginega?",
+      "hint": "Escape se ek Greek letter pi banta hai. Har character ke liye barabar bytes zaroori nahi hain.",
+      "why": "A ek byte leta hai aur Greek letter pi do. Yahan do characters ke liye teen UTF-8 bytes lagte hain."
+    }
+  }
+]
