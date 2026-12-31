@@ -121,26 +121,86 @@ async function practiceBrowserChoices(questions) {
     }
   });
   part("Close").onclick = () => dialog.close();
-  async function demonstrate(selection) {
+  const examples = [
+    ["CSS Grid", "900px grid mein 3 equal columns aur 12px gap hai. Ek column kitna wide hai?",
+      "A 900px grid has 3 equal columns and a 12px gap. How wide is each column?"],
+    ["CSS box", "CSS width: 260px; padding: 14px; border: 2px. Total width kitni hai?",
+      "CSS width: 260px; padding: 14px; border: 2px. What is the total width?"],
+    ["CSS units", "Root font 16px hai. 1.75rem kitne pixels hain?", "Convert 1.75rem to pixels with a 16px root font."],
+    ["Image", "1200x800 image ko 450px width pe resize kiya. Height?", "Resize a 1200x800 image to 450px wide. Height?"],
+    ["Colors", "RGB(51, 102, 153) ka hex kya hai?", "What is RGB(51, 102, 153) in hex?"],
+    ["HTTP", "HTTP status 404 ka matlab aur Response.ok?", "What does HTTP 404 mean and is Response.ok true?"],
+    ["UTF-8", '"Hello 🌍" mein kitne UTF-8 bytes hain?', 'How many UTF-8 bytes are in "Hello 🌍"?'],
+    ["JavaScript", '"A😊B" ki JS length kya hai?', 'What is the JavaScript length of "A😊B"?'],
+    ["GET form", 'GET form mein q ki value "Tea + toast" hai. Query kya banegi?',
+      'A GET form has q set to "Tea + toast". What is the query string?'],
+    ["JSON", 'JSON [1, 2, [3, 4]] mein kitne top-level items hain?', 'Count the top-level JSON items in [1, 2, [3, 4]].'],
+    ["Cache", 'GET mein If-None-Match "v5" aur ETag "v5" hain. Status kya hoga?',
+      'What status does a GET with If-None-Match "v5" and ETag "v5" return?'],
+  ];
+  function updateCustomLanguage() {
+    const en = lang.value === "en";
+    part("Own").textContent = en ? "My question" : "Apna question";
+    part("Label").textContent = en ? "Ask a web question" : "Apna sawaal likho";
+    part("Help").textContent = en ? "Use sample values. Leave out links, passwords and code." :
+      "Example values use karo. Links, passwords aur code mat daalo.";
+    part("Input").placeholder = examples[0][en ? 2 : 1];
+    part("Examples").replaceChildren(new Option(en ? "Try an example" : "Example chuno", ""),
+      ...examples.map(([title], i) => new Option(title, String(i))));
+  }
+  function showCustom(custom) {
+    part("Round").hidden = custom;
+    part("Custom").hidden = !custom;
+    part("Own").setAttribute("aria-pressed", String(custom));
+    part("Set").setAttribute("aria-pressed", String(!custom));
+    if (custom) part("Input").focus();
+  }
+  updateCustomLanguage();
+  part("Own").onclick = () => showCustom(true);
+  part("Set").onclick = () => showCustom(false);
+  part("Examples").onchange = (event) => {
+    const example = examples[event.target.value];
+    if (!example) return;
+    part("Input").value = example[lang.value === "en" ? 2 : 1];
+    event.target.value = "";
+    part("Input").focus();
+  };
+  part("Custom").onsubmit = (event) => {
+    event.preventDefault();
+    const question = part("Input").value.trim();
+    if (!question) {
+      part("FormStatus").textContent = lang.value === "en" ? "Enter a question first." : "Pehle sawaal likho.";
+      return;
+    }
+    part("FormStatus").textContent = "";
+    demonstrate(null, question);
+  };
+  async function demonstrate(selection, question = "") {
     if (state.streaming) {
-      part("Feedback").textContent = "Wait for the current chat reply, then try again.";
+      part(question ? "FormStatus" : "Feedback").textContent = "Wait for the current chat reply, then try again.";
       return;
     }
     const session = state.sessionId;
-    const message = `/web-basics solve ${selection}`;
+    const message = question ? `/web-basics ask ${question}` : `/web-basics solve ${selection}`;
     dialog.close();
-    appendUserBubble(message);
+    appendUserBubble(question || message);
     const pending = appendAssistantPending("balanced");
-    pending.bubble.textContent = "Checking the examples in the browser and Python…";
+    pending.bubble.textContent = lang.value === "en" ? "Checking with Python and your browser…"
+      : "Python aur tumhare browser mein check kar raha hoon…";
     state.streaming = true;
     updateCoreState();
     try {
       // Keep the existing draft, project and pending attachments out of this request.
       const response = await postJson("/api/chat", {
         message, session_id: session, preferred_language: lang.value,
-        practice_choices: state.auth.local_practice ? undefined : await practiceBrowserChoices(bank),
+        practice_choices: question || state.auth.local_practice ? undefined : await practiceBrowserChoices(bank),
         mode: "balanced", multi_agent: false, verify: false,
       });
+      if (response.status === 429) {
+        pending.bubble.textContent = lang.value === "en" ? "Chat limit reached. Try again later."
+          : "Chat limit poori ho gayi. Kuch der baad phir try karo.";
+        return;
+      }
       if (!response.ok) throw new Error("Practice unavailable");
       const result = await response.json();
       if (session !== state.sessionId) return;
@@ -157,6 +217,7 @@ async function practiceBrowserChoices(questions) {
   part("Solve").onclick = () => demonstrate(bank.indexOf(round[index]) + 1);
   part("All").onclick = () => demonstrate("all");
   lang.onchange = () => {
+    updateCustomLanguage();
     if (bank.length) render();
   };
   part("Hint").onclick = () => {

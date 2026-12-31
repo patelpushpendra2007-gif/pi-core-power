@@ -2429,6 +2429,7 @@ function appendAssistantPending(mode) {
 }
 
 function appendAssistantResponse(resp) {
+  if (resp.practice_example) resp.answer = verifyPracticeExample(resp);
   const row = document.createElement("div");
   row.className = "msg-row assistant";
 

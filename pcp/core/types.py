@@ -184,6 +184,15 @@ class WorkspaceChange(BaseModel):
     diff: str
 
 
+class PracticeExample(BaseModel):
+    """Numeric operands for one browser-side calculation and the server's answer."""
+
+    kind: Literal["box", "grid", "rem", "em", "percent", "vw", "resize", "hex", "rgb",
+                  "http", "utf8", "length", "form", "json", "cache"]
+    values: list[int | float] = Field(min_length=1, max_length=120)
+    result: str
+
+
 class PCPResponse(BaseModel):
     """Complete structured output returned by PCP 6.1."""
 
@@ -208,5 +217,6 @@ class PCPResponse(BaseModel):
     provider_used: str = ""
     model_requested: str = ""
     skills_used: list[str] = Field(default_factory=list)
+    practice_example: PracticeExample | None = None
     latency_ms: int = 0
     ttft_ms: int = 0
