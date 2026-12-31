@@ -267,3 +267,30 @@ def test_ssrf_url_guard_blocks_internal_targets() -> None:
     assert not is_safe_public_url("http://10.0.0.5/secret")[0]
     assert not is_safe_public_url("file:///etc/passwd")[0]
     assert is_safe_public_url("https://example.com")[0]
+
+
+def test_attachment_tools_exist_on_vercel_and_images_work_without_pillow(
+    isolated_config, monkeypatch, tmp_path
+) -> None:
+    import asyncio
+    import sys
+
+    from pcp.brain.manager import BrainManager
+    from pcp.tools.image_tools import ImageUnderstandTool
+    from pcp.tools.registry import build_default_registry
+
+    monkeypatch.setenv("VERCEL", "1")
+    brain = BrainManager(isolated_config)
+    names = build_default_registry(isolated_config, brain).tool_names()
+    assert "file_reader" in names and "image_understand" in names
+    monkeypatch.delenv("VERCEL")
+
+    monkeypatch.setitem(sys.modules, "PIL", None)  # as on Vercel, where Pillow is not installed
+    png = tmp_path / "shot.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 32)
+    res = asyncio.run(ImageUnderstandTool(isolated_config, brain).execute(path=str(png)))
+    assert res.success and res.data["metadata"]["format"] == "PNG"
+
+    junk = tmp_path / "junk.png"
+    junk.write_bytes(b"not an image")
+    assert not asyncio.run(ImageUnderstandTool(isolated_config, brain).execute(path=str(junk))).success

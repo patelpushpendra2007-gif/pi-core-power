@@ -399,3 +399,33 @@ def test_deep_mode_uses_the_chosen_model(orchestrator: PCPOrchestrator) -> None:
 
     assert response.status_code == 200
     assert generation_call["model"] == "gemini-3.5-flash-lite"
+
+
+def test_upload_is_restored_when_the_chat_reaches_another_server(orchestrator: PCPOrchestrator) -> None:
+    """On Vercel the upload and the chat can land on instances that do not share /tmp."""
+    import base64
+    from pathlib import Path
+
+    orchestrator.brain.register_provider(
+        "gemini",
+        FakeLLMProvider(
+            "gemini",
+            configured=True,
+            text_responder=lambda msgs, _s: "Saw the bug." if "print(1" in msgs[-1]["content"] else "No file.",
+        ),
+    )
+    client = owner_client(create_app(orchestrator))
+    att = client.post("/api/files/upload", files={"file": ("bug.py", b"print(1\n", "text/x-python")}).json()["attachment"]
+    assert "data_b64" not in att  # only sent where it is needed
+    Path(att["path"]).unlink()
+    att["data_b64"] = base64.b64encode(b"print(1\n").decode()
+
+    chat = client.post("/api/chat", json={"message": "Find the bug", "attachments": [att], "session_id": "t-restore"})
+    assert chat.status_code == 200
+    assert "Saw the bug." in chat.json()["answer"]
+
+    att["path"] = str(Path(att["path"]).parent.parent / "escape.py")
+    Path(att["path"]).unlink(missing_ok=True)
+    bad = client.post("/api/chat", json={"message": "x", "attachments": [att], "session_id": "t-restore"})
+    assert bad.status_code == 400
+    assert not Path(att["path"]).exists()

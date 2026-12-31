@@ -574,6 +574,8 @@ class PCPOrchestrator:
                 tool_traces.append(trace)
                 if res.success:
                     evidence_blocks.append(f"[Attached Image Analysis]\n{res.text}")
+                else:
+                    evidence_blocks.append(f"[Image Error: {res.error}]")
 
         # B. Execute relevant deterministic / API / web tools
         if "math_solver" in route.recommended_tools:
