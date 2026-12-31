@@ -56,6 +56,28 @@
 .practice-examples, .practice-submit { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .practice-examples label { font-size: 14px; }
 #practiceExamples { flex: 1; min-width: 0; }
+.learning-controls {
+  padding-top: 12px;
+  margin-top: 16px;
+  border-top: 1px solid #34445a;
+  font-size: 14px;
+}
+.learning-actions, .tutor-learning { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.learning-actions label { display: flex; gap: 8px; align-items: center; font-weight: 600; margin-right: auto; cursor: pointer; }
+#learningToggle { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.learning-actions button { font-size: 13px; padding: 6px 9px; }
+.learning-actions button:disabled { color: #8294ae; cursor: default; background: transparent; }
+.learning-controls details { font-size: 13px; color: #bbcae0; margin-top: 6px; line-height: 1.5; }
+.learning-controls summary { cursor: pointer; }
+.learning-controls p { margin: 6px 0 0; }
+.tutor-learning { max-width: 100%; font-size: 13px; margin: 4px 0; }
+.tutor-learning span { color: var(--accent); overflow-wrap: anywhere; }
+.tutor-learning select { max-width: 220px; width: auto; min-width: 0; padding: 6px 8px; font-size: 13px; }
+.tutor-learning button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 500px) {
+  .tutor-learning span { flex-basis: 100%; }
+  .tutor-learning select { flex: 1; }
+}
 .practice-submit { margin-top: 22px; }
 .practice-submit small { color: #bbcae0; }
 #practiceSubmit { color: #061020; background: var(--accent); font-weight: 700; }

@@ -100,6 +100,7 @@ async function practiceBrowserChoices(questions) {
   }
 
   document.getElementById("openPractice").addEventListener("click", async () => {
+    window.tutorLearning?.refresh();
     dialog.showModal();
     if (bank.length) {
       render();
@@ -160,6 +161,8 @@ async function practiceBrowserChoices(questions) {
     part("Set").setAttribute("aria-pressed", String(!custom));
     if (custom) part("Input").focus();
   }
+  if (window.tutorLearning) window.tutorLearning.bind();
+  else dialog.querySelector(".learning-controls").hidden = true;
   updateCustomLanguage();
   part("Own").onclick = () => showCustom(true);
   part("Set").onclick = () => showCustom(false);
@@ -199,6 +202,7 @@ async function practiceBrowserChoices(questions) {
       // Keep the existing draft, project and pending attachments out of this request.
       const response = await postJson("/api/chat", {
         message, session_id: session, preferred_language: lang.value,
+        tutor_hint: question ? window.tutorLearning?.predict(message) : undefined,
         practice_choices: question || state.auth.local_practice ? undefined : await practiceBrowserChoices(bank),
         mode: "balanced", multi_agent: false, verify: false,
       });
@@ -211,7 +215,7 @@ async function practiceBrowserChoices(questions) {
       const result = await response.json();
       if (session !== state.sessionId) return;
       pending.row.remove();
-      appendAssistantResponse(result);
+      appendAssistantResponse(result, message);
       el("chatFeed").lastElementChild.scrollIntoView({ block: "start" });
     } catch {
       pending.bubble.textContent = "Web Practice couldn't finish. Please try again.";
@@ -223,6 +227,7 @@ async function practiceBrowserChoices(questions) {
   part("Solve").onclick = () => demonstrate(bank.indexOf(round[index]) + 1);
   part("All").onclick = () => demonstrate("all");
   lang.onchange = () => {
+    window.tutorLearning?.refresh();
     updateCustomLanguage();
     if (bank.length) render();
   };

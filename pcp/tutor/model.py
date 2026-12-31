@@ -54,11 +54,15 @@ def rank(model, text):
     return labels[best], scores[best], scores[best] - scores[runner_up]
 
 
-def classify(model, text):
+def _decision(model, text):
     topic, score, margin = rank(model, text)
     if score < model["min_score"] or margin < model["min_margin"]:
-        return "other"
-    return topic
+        topic = "other"
+    return topic, score
+
+
+def classify(model, text):
+    return _decision(model, text)[0]
 
 
 @lru_cache(maxsize=1)
@@ -71,18 +75,56 @@ def load_tutor():
     return model, lessons
 
 
-def lesson_for(question: str, lang: str) -> str | None:
-    """Match a concept question to a written lesson, without tools or generation."""
+@lru_cache(maxsize=1)
+def _lesson_terms():
+    """Index only the published explanations, independently of the classifier."""
+    _, lessons = load_tutor()
+    index = {}
+    for key, lesson in lessons.items():
+        text = " ".join([lesson["title"], *lesson["en"], *lesson["hinglish"]])
+        index[key] = set(re.findall("[a-z]+", text.lower())) - SKIP
+    return index
+
+
+def _corroborated(question, topic):
+    # Only learn a prediction when two or more meaningful words also point
+    # to a unique lesson in the separate, hand-written reference material.
+    words = set(re.findall("[a-z]+", question.lower())) - SKIP
+    if not 2 <= len(words) <= 24:
+        return False
+    index = _lesson_terms()
+    hits = {key: len(words & terms) for key, terms in index.items()}
+    return hits[topic] >= 2 and all(n < hits[topic] for key, n in hits.items() if key != topic)
+
+
+def match_lesson(question, lang, hint=None):
+    """Return the lesson and learning signals. A hint can only choose a published lesson."""
     if not 1 <= len(question) <= 500 or re.search(r"""[\d<>{}\[\]"“”%#=/\\]|'[^'\n]*'|www\.|://""", question):
-        return None
+        return None, None
     try:
         model, lessons = load_tutor()
     except (OSError, ValueError, TypeError, KeyError):
-        return None
-    topic = classify(model, question)
+        return None, None
+    topic, score = _decision(model, question)
+    # Each hint applies only to this request. No client data enters shared weights.
+    personal = False
+    if hint and hint.topic in model["labels"]:
+        if hint.confirmed or (hint.topic in lessons and topic in ("other", hint.topic)):
+            topic = hint.topic
+            personal = True
+    feedback = {
+        "topic": topic, "personal": personal,
+        "titles": {key: entry["title"] for key, entry in lessons.items()},
+        "can_learn": not personal and topic != "other" and score >= 0.90 and _corroborated(question, topic),
+    }
     if topic == "other":
-        return None
+        return None, feedback
     lesson = lessons[topic]
     explanation, example = lesson["en" if lang == "en" else "hinglish"]
     label = "Example" if lang == "en" else "Misaal"
-    return f"### {lesson['title']}\n\n{explanation}\n\n**{label}**\n\n{example}"
+    return f"### {lesson['title']}\n\n{explanation}\n\n**{label}**\n\n{example}", feedback
+
+
+def lesson_for(question: str, lang: str) -> str | None:
+    """Match a concept question to a written lesson, without tools or generation."""
+    return match_lesson(question, lang)[0]

@@ -36,7 +36,28 @@ Short or ambiguous queries, spelling variations and multiple topics can confuse 
 The [lesson text](../../pcp/tutor/lessons.json) is written separately. The model runs on
 concept questions in Web Practice. Calculations use the existing calculation path.
 No lesson invokes a browser, shell or third-party model. Incoming questions never
-automatically update the training set.
+automatically update the shared training set.
+
+## Browser learning
+
+The evaluation above measures the common classifier before personalization. Web Studio
+also runs an incremental nearest-neighbor classifier. A base prediction is eligible for
+automatic learning when its score is at least 0.90 and at least two terms overlap with
+the selected lesson, with more overlap than any competing lesson. This is a heuristic
+that can still make mistakes. Personal matches never become new automatic labels.
+
+The browser stores up to 64 examples with sets of numeric word IDs. It uses cosine
+similarity on binary word features with a 0.70 minimum and requires two shared words
+unless the sets match exactly. Near ties across topics cause abstention. Explicit labels
+take priority. An automatic hint can fill a missing result or agree with the base
+prediction. Only an explicit correction can replace a different accepted prediction.
+Old automatic examples are evicted first. If all slots are confirmed, only a new
+explicit correction can replace the oldest one. The previous set supports one undo.
+
+Learning is per browser profile, site origin and access role. The browser sends only a
+matching label and its confirmation flag alongside the normal question. It never sends
+the local training set. Use the **Auto-learning** switch to disable reading and writing
+examples during practice. **Clear** also removes the undo snapshot.
 
 ## Rebuild from the repository root
 
