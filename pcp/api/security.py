@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from pcp.core.access import OWNER, Access, reset_access, set_access
+from pcp.core.access import Access, reset_access, set_access
 
 OWNER_COOKIE = "pcp_owner"
 GUEST_COOKIE = "pcp_guest"
@@ -103,9 +103,9 @@ class AccessPolicy:
             if scheme.lower() == "bearer" and self.valid_token(supplied.strip()):
                 return True
             return self.valid_session(cookies.get(OWNER_COOKIE, "")) and same_origin(headers)
-        return self._is_local(scope, headers)
+        return self.is_local(scope, headers)
 
-    def _is_local(self, scope: Scope, headers: Headers) -> bool:
+    def is_local(self, scope: Scope, headers: Headers) -> bool:
         """Trust the person at this computer, but not a proxy or a website they have open."""
         if self.hosted or any(h in headers for h in ("x-forwarded-for", "forwarded", "x-real-ip")):
             return False
@@ -164,7 +164,9 @@ class SecurityMiddleware:
             await _send_json(send_with_headers, *refusal)
             return
 
-        reset = set_access(OWNER if owner else Access(owner=False, guest_id=guest_id))
+        access = (Access(owner=True, local=self.policy.is_local(scope, headers))
+                  if owner else Access(owner=False, guest_id=guest_id))
+        reset = set_access(access)
         try:
             await self.app(scope, receive, send_with_headers)
         finally:

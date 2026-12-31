@@ -33,6 +33,7 @@
     part("Count").textContent = `${done} / ${round.length}`;
     part("Options").replaceChildren();
     part("Hint").hidden = !item || answered || hinted;
+    part("Solver").hidden = !item;
     part("Ask").hidden = !item || !answered;
     part("Next").hidden = !!item && !answered;
     part("Sample").hidden = !item;
@@ -106,6 +107,40 @@
     }
   });
   part("Close").onclick = () => dialog.close();
+  async function demonstrate(selection) {
+    if (state.streaming) {
+      part("Feedback").textContent = "Wait for the current chat reply, then try again.";
+      return;
+    }
+    const session = state.sessionId;
+    const message = `/web-basics solve ${selection}`;
+    dialog.close();
+    appendUserBubble(message);
+    const pending = appendAssistantPending("balanced");
+    pending.bubble.textContent = "Checking the examples in local Chromium and Python…";
+    state.streaming = true;
+    updateCoreState();
+    try {
+      // Keep the existing draft, project and pending attachments out of this request.
+      const response = await postJson("/api/chat", {
+        message, session_id: session, preferred_language: lang.value,
+        mode: "balanced", multi_agent: false, verify: false,
+      });
+      if (!response.ok) throw new Error("Local practice unavailable");
+      const result = await response.json();
+      if (session !== state.sessionId) return;
+      pending.row.remove();
+      appendAssistantResponse(result);
+      el("chatFeed").lastElementChild.scrollIntoView({ block: "start" });
+    } catch {
+      pending.bubble.textContent = "Local practice could not finish. Check that the studio is running.";
+    } finally {
+      state.streaming = false;
+      updateCoreState();
+    }
+  }
+  part("Solve").onclick = () => demonstrate(bank.indexOf(round[index]) + 1);
+  part("All").onclick = () => demonstrate("all");
   lang.onchange = () => {
     if (bank.length) render();
   };

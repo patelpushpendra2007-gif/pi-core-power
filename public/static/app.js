@@ -1062,6 +1062,7 @@ async function loadAuth() {
     notify("The server did not answer. Check that it is running.");
   }
   document.body.classList.toggle("is-guest", !state.auth.owner);
+  document.body.classList.toggle("practice-local", !!state.auth.local_practice);
   const button = el("authBtn");
   button.classList.toggle("hidden", !state.auth.login_available);
   button.textContent = state.auth.owner ? "Sign out" : "Owner sign-in";

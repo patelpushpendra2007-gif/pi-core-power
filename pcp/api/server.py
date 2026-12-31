@@ -210,6 +210,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
     async def auth_status() -> dict[str, Any]:
         return {
             "owner": current_access().owner,
+            "local_practice": current_access().local and pcp_engine.skills.is_enabled("web-basics"),
             "login_available": bool(policy.token),
             "guest_chat": policy.guest_chat,
             "hosted": policy.hosted,
