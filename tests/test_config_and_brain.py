@@ -479,7 +479,7 @@ def test_chat_and_agent_use_different_free_quotas(isolated_config, monkeypatch) 
     brain = BrainManager(isolated_config)
 
     assert brain.active_model_name == "gemini-3.5-flash-lite"
-    assert brain.agent_model_name == "gemini-3.8-flash"
+    assert brain.agent_model_name == "gemini-3.5-flash-lite"
     assert "gemini-3.8-flash" not in brain.get_provider("gemini")._candidates(brain.active_model_name)
 
     brain.switch_model("gemini", "gemini-3.6-flash", persist=False)

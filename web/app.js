@@ -1447,8 +1447,11 @@ function bindEvents() {
     state.streaming = false;
     state.reasoning = false;
     state.tasks = [];
+    state.attachments = [];
+    renderAttachments();
     renderArtifactTasks([]);
     setStreamingControls(false);
+    el("promptInput").value = "";
     state.sessionId = "web-" + Math.random().toString(36).slice(2, 8);
     el("sessionLabel").textContent = `Session: ${state.sessionId}`;
     const feed = el("chatFeed");
@@ -2232,14 +2235,17 @@ function renderMarkdown(markdown, copyButtons = true) {
     }
 
     if (isList(line)) {
-      const ordered = /^\s*\d+[.)]\s+/.test(line);
+      const orderedMatch = /^\s*(\d+)[.)]\s+/.exec(line);
+      const ordered = Boolean(orderedMatch);
       const tag = ordered ? "ol" : "ul";
+      const startNum = orderedMatch ? Number(orderedMatch[1]) : 1;
+      const startAttr = ordered && startNum !== 1 ? ` start="${startNum}"` : "";
       const items = [];
       while (index < lines.length && isList(lines[index]) && /^\s*\d+[.)]\s+/.test(lines[index]) === ordered) {
         items.push(lines[index].replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ""));
         index += 1;
       }
-      output.push(`<${tag}>${items.map((item) => `<li>${inline(item)}</li>`).join("")}</${tag}>`);
+      output.push(`<${tag}${startAttr}>${items.map((item) => `<li>${inline(item)}</li>`).join("")}</${tag}>`);
       continue;
     }
 
