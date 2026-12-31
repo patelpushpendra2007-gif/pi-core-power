@@ -248,10 +248,19 @@ def doctor() -> None:
 @app.command()
 def web_practice(
     lang: str = typer.Option("hinglish", "--lang", "-l", help="hinglish or en"),
+    solve: Optional[str] = typer.Option(None, "--solve", help="Demonstrate question 1-10 or all in Chromium and Python."),
 ) -> None:
     """Practice web fundamentals from the studio's question set without an API key."""
     if lang not in {"hinglish", "en"}:
         raise typer.BadParameter("Use --lang hinglish or --lang en.")
+    if solve is not None:
+        from pcp.web_practice import PracticeError, demonstrate
+
+        try:
+            console.print(Markdown(demonstrate(solve, lang)))
+        except PracticeError as exc:
+            _fail(str(exc))
+        return
     bank = find_project_root() / "web" / "web-practice.json"
     if not bank.is_file():
         _fail("Run web-practice from a Pi Core Power checkout with web/web-practice.json.")

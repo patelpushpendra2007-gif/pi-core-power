@@ -28,6 +28,7 @@ Repository = "https://github.com/patelpushpendra2007-gif/pi-core-power"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+practice = ["playwright>=1.50,<2"]
 full = [
     "pydantic>=2.7.0",
     "pyyaml>=6.0.1",

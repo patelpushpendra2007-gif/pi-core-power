@@ -18,9 +18,10 @@ GUEST_TOOL_CATEGORIES = frozenset({"web", "api", "ctf", "skills"})
 class Access:
     owner: bool = True
     guest_id: str = ""
+    local: bool = False
 
 
-OWNER = Access(owner=True)
+OWNER = Access(owner=True, local=True)
 _current: ContextVar[Access] = ContextVar("pcp_access", default=OWNER)
 
 

@@ -29,6 +29,27 @@ For an explanation from your configured chat model, select **Draft in chat** aft
 or type `/web-basics 304 milne par bhi browser mein article kaise dikhta hai?`
 Review the message and press Send when ready. The quiz does not share your score with chat.
 
+#### Solve & Show on your computer
+
+From a local checkout with the project virtual environment activated, install the optional browser once.
+
+```powershell
+python -m pip install -e ".[full,practice]"
+python -m playwright install --only-shell chromium
+python -m pcp serve
+```
+
+Open the local address shown in the terminal. Under **Web Practice**, choose **Solve & Show** for
+the current question or **Solve all 10** for a worked set. The answers appear in chat without
+submitting your quiz, attachments or draft. You can also type `/web-basics solve 3` or
+`/web-basics solve all` in local chat, or run `python -m pcp web-practice --solve all --lang en`.
+
+The command works without a model key. Two fixed workers receive only the built-in sample strings.
+An offline Chromium context uses browser APIs and a separate Python process checks the results.
+The app matches an answer to an option only when both checks agree. The redirect and cache
+exercises simulate HTTP responses. No external page is opened. These controls are for the local
+owner only. Hosted visitors and remote sessions cannot launch these processes.
+
 ### Add a skill
 
 Create `skills/my-skill/SKILL.md` in your workspace, then restart PCP:
