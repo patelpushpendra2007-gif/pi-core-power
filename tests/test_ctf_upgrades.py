@@ -151,3 +151,20 @@ def test_ctf_master_playbook_skill_loads_and_routes(orchestrator) -> None:
     # Must not hijack unrelated general prompts
     assert orchestrator.skills.select("Hello") == []
     assert orchestrator.skills.select("Resume the last task") == []
+
+
+def test_ppp_pwning_ctf_skills_load_and_route(orchestrator) -> None:
+    expected = {
+        "ppp-ctf-crypto": "Analyze this xorshift PRNG and ZKP cryptosystem",
+        "ppp-ctf-reversing": "Build a disassembler for this clemency custom vm bytecode",
+        "ppp-ctf-web": "Check urlcheck parser differential and ssrf in this snippet",
+        "ppp-ctf-forensics-aerospace": "Decode this hackasat telemetry bit flip packet framing",
+        "ppp-ctf-pwn-architecture": "Audit relro stack canary compile protections on hardenedredis",
+        "ppp-ctf-organizer": "How do I run a ctf with xinetd challenge isolation?",
+    }
+    for name, prompt in expected.items():
+        skill = orchestrator.skills.get(name)
+        assert skill is not None, f"Missing skill {name}"
+        assert skill.category == "CTF"
+        selected = orchestrator.skills.select(prompt)
+        assert any(s.name == name for s in selected), f"{name} did not match: {prompt}"

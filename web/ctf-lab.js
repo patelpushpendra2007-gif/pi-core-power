@@ -138,6 +138,42 @@
       cmds: ["cp -a app/ app.bak.$(date +%s)  # snapshot before patching"],
       prompt: "/ctf-master-playbook Generate a clean standardized CTF writeup (with detection & fix) for: ",
     },
+    {
+      cat: "PPP · Advanced Crypto",
+      desc: "PRNG/xorshift, RSA/CRT edge cases, hash properties, ZKP audits, and algebraic cryptosystem modeling (pwning/public-writeup).",
+      cmds: ["python3 -c \"import math; print(math.gcd(15, 25))\""],
+      prompt: "/ppp-ctf-crypto Model this cryptosystem algebraically, find broken assumptions, and verify in Python: ",
+    },
+    {
+      cat: "PPP · Reversing & Custom VMs",
+      desc: "Custom architectures, VM bytecode lifters, disassemblers/assemblers, and Z3/SMT reasoning (defcon25-public snowball & clemency-as).",
+      cmds: ["file chal && readelf -h chal", "strings -n 6 chal | head -n 40"],
+      prompt: "/ppp-ctf-reversing Help me map this custom VM / binary architecture and design a minimal disassembler: ",
+    },
+    {
+      cat: "PPP · Web & Parser Differentials",
+      desc: "URL/path parsing mismatches, SSRF, WebSockets, SSTI, cookie/JWT boundaries, and minimal patches (rwctf2023 & codegate2024).",
+      cmds: ["grep -rnE 'innerHTML|eval|render_template_string' ."],
+      prompt: "/ppp-ctf-web Audit this web request pipeline for parser differentials and propose the smallest safe patch: ",
+    },
+    {
+      cat: "PPP · Forensics & Aerospace",
+      desc: "Hack-A-Sat telemetry framing, ECC/bit-flips, core dumps, orbital/systems modeling, and misc puzzles (hackasat2020-2022).",
+      cmds: ["xxd -l 128 telemetry.bin", "tshark -r capture.pcap -q -z io,phs"],
+      prompt: "/ppp-ctf-forensics-aerospace Decode this telemetry / forensics framing and write a clean read-only parser: ",
+    },
+    {
+      cat: "PPP · Binary Hardening & Pwn",
+      desc: "NX/PIE/Canary/RELRO mitigation audit, memory-safety bug classes, isolated sanitizer triage, and defensive fixes (pwning/docs).",
+      cmds: ["checksec --file=binary", "gcc -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wl,-z,relro,-z,now -fPIE -pie app.c"],
+      prompt: "/ppp-ctf-pwn-architecture Review protections, bug class, safe isolated debugging steps, and hardening flags for: ",
+    },
+    {
+      cat: "PPP · CTF Design & Hosting",
+      desc: "Fair challenge engineering, flag formats, container/xinetd isolation, timeouts, and playtesting checklists (pwning/docs).",
+      cmds: ["docker run --rm --read-only --pids-limit=64 --memory=128m chal"],
+      prompt: "/ppp-ctf-organizer Help me design, isolate, and playtest a fair CTF challenge for: ",
+    },
   ];
 
   let dialog = null;
