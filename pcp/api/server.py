@@ -28,6 +28,7 @@ from pcp.core.types import Attachment, PCPResponse
 
 class ChatRequest(BaseModel):
     message: str = Field(max_length=200_000)
+    practice_choices: str | None = Field(default=None, max_length=10, pattern=r"^[ABC]{10}$")
     session_id: str = "default"
     user_id: str = "default"
     preferred_language: str | None = None
@@ -208,9 +209,12 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
 
     @app.get("/api/auth/status")
     async def auth_status() -> dict[str, Any]:
+        practice = pcp_engine.skills.get("web-basics")
+        enabled = bool(practice and practice.source == "built-in" and (current_access().owner or policy.guest_chat))
         return {
             "owner": current_access().owner,
-            "local_practice": current_access().local and pcp_engine.skills.is_enabled("web-basics"),
+            "local_practice": current_access().local and enabled,
+            "practice_enabled": enabled,
             "login_available": bool(policy.token),
             "guest_chat": policy.guest_chat,
             "hosted": policy.hosted,
@@ -328,6 +332,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
         try:
             resp = await pcp_engine.handle_message(
                 text=req.message,
+                practice_choices=req.practice_choices,
                 session_id=req.session_id,
                 user_id=req.user_id,
                 attachments=req.attachments,
@@ -372,6 +377,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
                 try:
                     response = await pcp_engine.handle_message(
                         text=req.message,
+                        practice_choices=req.practice_choices,
                         session_id=req.session_id,
                         user_id=req.user_id,
                         attachments=req.attachments,

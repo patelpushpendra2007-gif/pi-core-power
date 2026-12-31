@@ -1062,7 +1062,8 @@ async function loadAuth() {
     notify("The server did not answer. Check that it is running.");
   }
   document.body.classList.toggle("is-guest", !state.auth.owner);
-  document.body.classList.toggle("practice-local", !!state.auth.local_practice);
+  document.body.classList.toggle("practice-enabled", !!(state.auth.practice_enabled || state.auth.local_practice));
+  el("practiceEngines").textContent = state.auth.local_practice ? "Chromium + Python" : "Browser + Python";
   const button = el("authBtn");
   button.classList.toggle("hidden", !state.auth.login_available);
   button.textContent = state.auth.owner ? "Sign out" : "Owner sign-in";
@@ -1478,6 +1479,9 @@ async function sendMessage() {
       await runCodeSlashCommand(text, pending);
       return;
     }
+    if (!state.auth.local_practice && /^\/web-basics\s+solve\s+(all|[1-9]|10)$/.test(text)) {
+      payload.practice_choices = await practiceBrowserChoices();
+    }
     const res = await apiFetch("/api/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1532,6 +1536,9 @@ async function sendMessage() {
     if (completed) {
       pending.row.remove();
       appendAssistantResponse(completed);
+      if (completed.provider_used === "web-practice" || completed.provider_used === "local-practice") {
+        el("chatFeed").lastElementChild.scrollIntoView({ block: "start" });
+      }
       renderResponseArtifacts(completed);
       renderMemoryConsent(completed.pending_memory_proposals || []);
       if (state.liveVoiceMode && completed.answer) {

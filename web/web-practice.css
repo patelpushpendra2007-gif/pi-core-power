@@ -69,7 +69,7 @@
 #practiceFeedback { margin: 16px 0 0; font-size: 15px; line-height: 1.5; color: #c9dcf6; }
 #practiceFeedback:empty { margin: 0; }
 .practice-solver { display: none; }
-.practice-local .practice-solver:not([hidden]) {
+.practice-enabled .practice-solver:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -83,11 +83,11 @@
 .practice-solver button { font-size: 13px; padding: 10px; }
 #practiceSolve { color: var(--accent); border-color: var(--accent); }
 @media (max-width: 600px) {
-  .practice-local .composer { padding: 8px 12px; gap: 6px; flex-wrap: wrap; align-items: center; }
-  .practice-local .composer textarea { order: 1; flex: 1 1 70%; min-width: 0; }
-  .practice-local .composer #sendBtn { order: 2; }
-  .practice-local .composer .thinking-toggle { margin-left: auto; font-size: 11px; }
-  .practice-local .app-shell { grid-template-rows: minmax(0, 23vh) minmax(0, 1fr); }
+  .practice-enabled .composer { padding: 8px 12px; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .practice-enabled .composer textarea { order: 1; flex: 1 1 70%; min-width: 0; }
+  .practice-enabled .composer #sendBtn { order: 2; }
+  .practice-enabled .composer .thinking-toggle { margin-left: auto; font-size: 11px; }
+  .practice-enabled .app-shell { grid-template-rows: minmax(0, 23vh) minmax(0, 1fr); }
 }
 @media (max-width: 470px) {
   .practice-solver div { flex-basis: 100%; }

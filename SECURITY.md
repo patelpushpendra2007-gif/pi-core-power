@@ -10,6 +10,9 @@ happened, and which version you used.
 - Only the owner can use files, the terminal, the sandbox, memory, projects, plugins and model settings. On your own
   computer that is anyone using it through `localhost`. On a server it needs `PCP_ACCESS_TOKEN`.
 - Visitors can only chat, with a limit for each visitor. Set `PCP_GUEST_CHAT=off` to stop that too.
+- Web Practice uses those same chat limits. The hosted browser sends ten choice letters for
+  comparison. Only bundled examples reach a fixed Python process on the server. Neither
+  commands nor URLs from visitors are passed to that process.
 - `.env` files cannot be read through the app, and keys are removed from the terminal's environment.
 - Terminal commands that are more than simple inspection wait for approval.
 

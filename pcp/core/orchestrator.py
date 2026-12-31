@@ -149,6 +149,7 @@ class PCPOrchestrator:
         project_id: str | None = None,
         on_token: Callable[[str], Awaitable[None]] | None = None,
         on_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        practice_choices: str | None = None,
     ) -> PCPResponse:
         start_time = time.perf_counter()
         used_models = track_models()
@@ -264,7 +265,7 @@ class PCPOrchestrator:
                 ttft_ms=_elapsed_ms(start_time),
             )
 
-        # An explicit walkthrough is a local command. Never turn a failed check into a model guess.
+        # A fixed walkthrough never falls through to a model guess.
         if practice_command:
             from pcp.web_practice import PracticeError, USAGE, demonstrate
 
@@ -275,7 +276,7 @@ class PCPOrchestrator:
                     raise PracticeError("The built-in web-basics skill is not enabled.")
                 if not match or attachments:
                     raise PracticeError(USAGE)
-                answer = await asyncio.to_thread(demonstrate, match[1], lang_info.code)
+                answer = await asyncio.to_thread(demonstrate, match[1], lang_info.code, practice_choices)
                 for role, content in (("user", "/web-basics " + user_text), ("assistant", answer)):
                     self.memory.record_turn(session_id=session_id, role=role, content=content,
                                             language=lang_info.code, user_id=user_id)
@@ -284,7 +285,8 @@ class PCPOrchestrator:
             await emit_token(answer)
             return PCPResponse(
                 answer=answer, session_id=session_id, language=lang_info, safety=safety_in,
-                provider_used="local-practice", skills_used=[skill.name] if skill else [],
+                provider_used="local-practice" if current_access().local else "web-practice",
+                skills_used=[skill.name] if skill else [],
                 latency_ms=_elapsed_ms(start_time), ttft_ms=first_token_ms or _elapsed_ms(start_time),
             )
 

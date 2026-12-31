@@ -1,4 +1,4 @@
-"""Browser and terminal demonstrations use the bundled samples and local owner access."""
+"""The local browser and hosted browser both check the same ten built-in examples."""
 
 import json
 import os
@@ -17,6 +17,7 @@ from tests.conftest import owner_client
 
 BANK = json.loads(practice._BANK.read_text(encoding="utf-8"))
 SAMPLES = [item["sample"] for item in BANK]
+CHOICES = "".join("ABC"[q["correct"]] for q in BANK)
 
 
 def test_python_checks_compute_values():
@@ -75,24 +76,66 @@ def test_practice_chat_respects_access_and_selection(orchestrator):
     local = owner_client(api)
     visitor = TestClient(api, base_url="https://studio.example", client=("192.0.2.10", 8000))
     assert local.get("/api/auth/status").json()["local_practice"]
-    assert not visitor.get("/api/auth/status").json()["local_practice"]
+    status = visitor.get("/api/auth/status").json()
+    assert status["practice_enabled"] and not status["local_practice"]
     with patch("pcp.web_practice._run") as run:
         for selection in ("0", "11", "3 extra", "https://example.org/"):
             r = local.post("/api/chat", json={"message": "/web-basics solve " + selection})
             assert r.json()["answer"] == practice.USAGE
         blocked = visitor.post("/api/chat", json={"message": "/web-basics solve all"})
-        assert "local only" in blocked.json()["answer"]
+        assert "Open Web Practice" in blocked.json()["answer"]
         orchestrator.skills.set_enabled("web-basics", False)
         disabled = local.post("/api/chat", json={"message": "/web-basics solve 1"})
         assert "not enabled" in disabled.json()["answer"]
         run.assert_not_called()
 
 
-def test_hosted_owner_cannot_start_worker(monkeypatch):
+def test_hosted_owner_needs_browser_choices(monkeypatch):
     monkeypatch.setenv("VERCEL", "1")
     with patch("pcp.web_practice._run") as run:
-        with pytest.raises(practice.PracticeError, match="local only"):
+        with pytest.raises(practice.PracticeError, match="Open Web Practice"):
             practice.demonstrate("all", "en")
+        run.assert_not_called()
+
+
+def test_hosted_checks_use_only_the_fixed_python_program(orchestrator, monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+    client = TestClient(create_app(orchestrator), base_url="https://studio.example")
+    payload = {"message": "/web-basics solve all", "practice_choices": CHOICES}
+    with patch("pcp.web_practice._run", wraps=practice._run) as run:
+        report = client.post("/api/chat", json=payload).json()
+        run.assert_called_once_with("python", SAMPLES)
+    assert report["provider_used"] == "web-practice"
+    assert "**10 / 10**" in report["answer"]
+    assert report["answer"].count("**Browser**") == report["answer"].count("**Python terminal**") == 10
+    assert "Chromium" not in report["answer"]
+    payload.update(message="/web-basics solve 3", preferred_language="en")
+    stream = client.post("/api/chat/stream", json=payload)
+    events = [json.loads(line[5:]) for line in stream.text.splitlines() if line.startswith("data:")]
+    answer = next(e["response"]["answer"] for e in events if e["event"] == "complete")
+    assert "GET forms" in answer and "/books?q=Web+Basics" in answer
+    assert "URL fragments" not in answer and "Browser and Python agree" in answer
+
+
+def test_hosted_checks_reject_invalid_or_disagreeing_answers(orchestrator):
+    client = TestClient(create_app(orchestrator), base_url="https://studio.example")
+    payload = {"message": "/web-basics solve 1"}
+    with patch("pcp.web_practice._run") as run:
+        for invalid in ("x" * 10, "AA", "A" * 11, ["A"] * 10):
+            assert client.post("/api/chat", json={**payload, "practice_choices": invalid}).status_code == 422
+        run.assert_not_called()
+    wrong = ("A" if CHOICES[0] != "A" else "B") + CHOICES[1:]
+    r = client.post("/api/chat", json={**payload, "practice_choices": wrong})
+    assert "could not be verified" in r.json()["answer"]
+
+
+def test_hosted_visitor_controls_follow_guest_chat(orchestrator, monkeypatch):
+    monkeypatch.setenv("PCP_GUEST_CHAT", "off")
+    client = TestClient(create_app(orchestrator), base_url="https://studio.example")
+    assert not client.get("/api/auth/status").json()["practice_enabled"]
+    with patch("pcp.web_practice._run") as run:
+        r = client.post("/api/chat", json={"message": "/web-basics solve 1", "practice_choices": CHOICES})
+        assert r.status_code == 403
         run.assert_not_called()
 
 
