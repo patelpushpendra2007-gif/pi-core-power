@@ -29,7 +29,20 @@ For an explanation from your configured chat model, select **Draft in chat** aft
 or type `/web-basics 304 milne par bhi browser mein article kaise dikhta hai?`
 Review the message and press Send when ready. The quiz does not share your score with chat.
 
-#### Solve & Show on your computer
+#### Solve & Show on the live site
+
+Open **Web Practice** and choose **Solve & Show** for the current question or **Solve all 10**
+for a worked set. You can also type `/web-basics solve 3` or `/web-basics solve all` in chat.
+The results appear in chat without changing your quiz score. The buttons leave your draft and
+attachments alone. No model key is needed for these ten demonstrations.
+
+On the hosted site, the open browser calculates choices from the examples with browser APIs.
+Only the ten choice letters accompany the chat command. A fixed Python program checks the
+bundled examples independently on the server. The app displays a worked answer only when
+the results agree. Redirects and cache responses are simulations. No external page is opened.
+The normal guest chat limits apply.
+
+#### Optional local Chromium checks
 
 From a local checkout with the project virtual environment activated, install the optional browser once.
 
@@ -39,16 +52,9 @@ python -m playwright install --only-shell chromium
 python -m pcp serve
 ```
 
-Open the local address shown in the terminal. Under **Web Practice**, choose **Solve & Show** for
-the current question or **Solve all 10** for a worked set. The answers appear in chat without
-submitting your quiz, attachments or draft. You can also type `/web-basics solve 3` or
-`/web-basics solve all` in local chat, or run `python -m pcp web-practice --solve all --lang en`.
-
-The command works without a model key. Two fixed workers receive only the built-in sample strings.
-An offline Chromium context uses browser APIs and a separate Python process checks the results.
-The app matches an answer to an option only when both checks agree. The redirect and cache
-exercises simulate HTTP responses. No external page is opened. These controls are for the local
-owner only. Hosted visitors and remote sessions cannot launch these processes.
+Open the local address shown in the terminal to use the same controls, or run
+`python -m pcp web-practice --solve all --lang en`. Only the local owner uses the offline
+Playwright Chromium context. The hosted site has no access to the owner's browser or terminal.
 
 ### Add a skill
 

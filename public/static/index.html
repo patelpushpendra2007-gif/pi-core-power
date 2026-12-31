@@ -284,11 +284,11 @@
       <h3 id="practiceQuestion" tabindex="-1"></h3>
       <div id="practiceOptions" role="group" aria-labelledby="practiceQuestion"></div>
       <p id="practiceFeedback" role="status"></p>
-        <div class="practice-solver" id="practiceSolver" hidden>
-          <div>Local checks <small>Chromium + Python</small></div>
-          <button type="button" id="practiceSolve">Solve &amp; Show</button>
-          <button type="button" id="practiceAll">Solve all 10</button>
-        </div>
+      <div class="practice-solver" id="practiceSolver" hidden>
+        <div>Check answers <small id="practiceEngines">Browser + Python</small></div>
+        <button type="button" id="practiceSolve">Solve &amp; Show</button>
+        <button type="button" id="practiceAll">Solve all 10</button>
+      </div>
     </div>
     <footer>
       <button type="button" id="practiceHint">Hint</button>
@@ -310,6 +310,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script src="/static/web-practice-checks.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/web-practice.js"></script>
 </body>

@@ -1,3 +1,21 @@
+async function loadPracticeQuestions() {
+  const response = await fetch("/static/web-practice.json");
+  if (!response.ok) throw new Error("Question set unavailable");
+  const questions = await response.json();
+  if (!Array.isArray(questions) || questions.length !== 10) throw new Error("Unexpected practice set");
+  return questions;
+}
+
+async function practiceBrowserChoices(questions) {
+  const bank = questions || await loadPracticeQuestions();
+  const results = webPracticeChecks(bank.map(item => item.sample));
+  return results.map(([value], i) => {
+    const choice = bank[i].options.indexOf(value);
+    if (choice < 0 || choice > 2) throw new Error("Browser check failed. Reload Web Practice and try again.");
+    return "ABC"[choice];
+  }).join("");
+}
+
 (function initWebPractice() {
   const dialog = document.getElementById("practice");
   const part = (key) => document.getElementById("practice" + key);
@@ -93,11 +111,7 @@
     part("Sample").hidden = true;
     part("Question").textContent = "Loading practice…";
     try {
-      const response = await fetch("/static/web-practice.json");
-      if (!response.ok) throw new Error("Question set unavailable");
-      const questions = await response.json();
-      if (!Array.isArray(questions) || !questions.length) throw new Error("No questions");
-      bank = questions;
+      bank = await loadPracticeQuestions();
       start(bank);
     } catch {
       bank = [];
@@ -117,23 +131,24 @@
     dialog.close();
     appendUserBubble(message);
     const pending = appendAssistantPending("balanced");
-    pending.bubble.textContent = "Checking the examples in local Chromium and Python…";
+    pending.bubble.textContent = "Checking the examples in the browser and Python…";
     state.streaming = true;
     updateCoreState();
     try {
       // Keep the existing draft, project and pending attachments out of this request.
       const response = await postJson("/api/chat", {
         message, session_id: session, preferred_language: lang.value,
+        practice_choices: state.auth.local_practice ? undefined : await practiceBrowserChoices(bank),
         mode: "balanced", multi_agent: false, verify: false,
       });
-      if (!response.ok) throw new Error("Local practice unavailable");
+      if (!response.ok) throw new Error("Practice unavailable");
       const result = await response.json();
       if (session !== state.sessionId) return;
       pending.row.remove();
       appendAssistantResponse(result);
       el("chatFeed").lastElementChild.scrollIntoView({ block: "start" });
     } catch {
-      pending.bubble.textContent = "Local practice could not finish. Check that the studio is running.";
+      pending.bubble.textContent = "Could not finish both checks. Reload Web Practice and try again.";
     } finally {
       state.streaming = false;
       updateCoreState();
