@@ -9,7 +9,8 @@ import re
 from collections import Counter
 from http import HTTPStatus
 
-from pcp.tutor.model import match_lesson
+from pcp.tutor.discovery import discover, eligible
+from pcp.tutor.model import load_tutor, match_lesson
 from pcp.web_practice import PracticeError, _HOSTED_SLOTS, _run
 
 _GUIDE = {
@@ -230,9 +231,24 @@ def _calculate(task):
         _HOSTED_SLOTS.release()
 
 
-async def answer_practice(question, brain, lang, hint=None):
+async def answer_practice(question, brain, lang, hint=None, learn_topics=False):
     _validate_question(question, lang)
     lesson, feedback = match_lesson(question, lang, hint)
+    if learn_topics and eligible(question) and (not feedback or not feedback["personal"]):
+        saved = hint and hint.lesson and hint.topic == hint.lesson.key
+        fresh = None
+        if saved and (hint.confirmed or not feedback or not feedback["can_learn"]):
+            fresh = hint.lesson
+        elif not feedback or not feedback["can_learn"]:
+            fresh = await discover(question, brain)
+        if fresh:
+            titles = {key: item["title"] for key, item in load_tutor()[1].items()}
+            titles[fresh.key] = fresh.title
+            text = fresh.en if lang == "en" else fresh.hinglish
+            return f"### {fresh.title}\n\n{text}", None, {
+                "topic": fresh.key, "personal": bool(saved), "can_learn": not saved,
+                "titles": titles, "lesson": fresh,
+            }
     if feedback:
         return lesson or _GUIDE[lang], None, feedback
     kind, values = await interpret(question, brain, lang)

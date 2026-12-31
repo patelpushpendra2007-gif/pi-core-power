@@ -296,6 +296,28 @@
         <details>
           <summary id="learningSummary"></summary>
           <p id="learningInfo"></p>
+          <ul id="learningTopics"></ul>
+        </details>
+        <details id="syncPanel">
+          <summary><span>Device sync</span> <span id="syncState">Off</span></summary>
+          <p id="syncHelp"></p>
+          <div id="syncStart">
+            <button type="button" id="syncCreate">Start sync</button>
+            <div class="pair-row">
+              <input type="password" id="syncInput" placeholder="Sync code" aria-label="Sync code" maxlength="32"
+                     autocomplete="off" autocapitalize="off" spellcheck="false">
+              <button type="button" id="syncJoin">Connect</button>
+            </div>
+          </div>
+          <div id="syncLinked" hidden>
+            <div class="pair-row">
+              <button type="button" id="syncShow">Show code</button>
+              <button type="button" id="syncNow">Sync now</button>
+              <button type="button" id="syncLeave">Unlink</button>
+            </div>
+            <input id="syncOutput" aria-label="Private pairing code" type="text" readonly hidden>
+          </div>
+          <p role="status" id="syncNotice"></p>
         </details>
       </section>
       <p id="practiceFormStatus" role="status"></p>

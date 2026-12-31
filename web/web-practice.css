@@ -70,6 +70,17 @@
 .learning-controls details { font-size: 13px; color: #bbcae0; margin-top: 6px; line-height: 1.5; }
 .learning-controls summary { cursor: pointer; }
 .learning-controls p { margin: 6px 0 0; }
+#learningTopics { padding-left: 18px; max-height: 105px; overflow: auto; margin: 6px 0; }
+#learningTopics:empty, #syncNotice:empty, #syncPanel [hidden] { display: none; }
+#syncPanel { border-top: 1px solid #34445a; padding-top: 8px; margin-top: 10px; }
+#syncPanel summary { font-weight: 600; color: var(--text); }
+#syncState { margin-left: 8px; color: var(--accent); font-weight: 500; }
+#syncPanel button { padding: 7px 10px; font-size: 13px; }
+#syncPanel input { min-width: 0; font: 13px monospace; padding: 8px; flex: 1; }
+#syncOutput { width: 100%; margin-top: 9px; }
+#syncCreate { margin-top: 9px; color: var(--accent); }
+#syncNotice { color: #ffce9a; }
+.pair-row { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
 .tutor-learning { max-width: 100%; font-size: 13px; margin: 4px 0; }
 .tutor-learning span { color: var(--accent); overflow-wrap: anywhere; }
 .tutor-learning select { max-width: 220px; width: auto; min-width: 0; padding: 6px 8px; font-size: 13px; }

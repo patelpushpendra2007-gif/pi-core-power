@@ -1483,7 +1483,7 @@ async function sendMessage() {
       payload.practice_choices = await practiceBrowserChoices();
     }
     if (!payload.attachments.length && text.startsWith("/web-basics")) {
-      payload.tutor_hint = window.tutorLearning?.predict(text);
+      if (window.tutorLearning) Object.assign(payload, await window.tutorLearning.prepare(text));
     }
     const res = await apiFetch("/api/chat/stream", {
       method: "POST",

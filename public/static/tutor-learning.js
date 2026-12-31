@@ -1,6 +1,5 @@
-// An online nearest-neighbour classifier. Its training set stays in this browser.
+// Online nearest-neighbour classifier with optional private cross-device sync.
 window.tutorLearning = (() => {
-  const capacity = 64;
   const stop = new Set(("a an the what how why do does is are of and be at when to for in on can with by i should it " +
     "my or this that me you explain example between difference use which about html css javascript js " +
     "kya hai hain ke ko ka ki kab karu kaise kyu kyun kare mein me aur ya samjhao batao se " +
@@ -9,8 +8,10 @@ window.tutorLearning = (() => {
   const control = name => document.getElementById("learning" + name);
   const en = () => document.getElementById("practiceLang").value === "en";
   const defaults = () => ({enabled: true, rows: [], previous: null});
-  const validRows = rows => Array.isArray(rows) && rows.length <= capacity &&
-    rows.every(r => r && typeof r.topic === "string" && /^[a-z_]{1,32}$/.test(r.topic) &&
+  const validRows = rows => Array.isArray(rows) &&
+    rows.every(r => r && typeof r.topic === "string" && (/^[a-z_]{1,32}$/.test(r.topic) ||
+      (/^learned_[a-f0-9]{20}$/.test(r.topic) && typeof r.lesson?.title === "string" &&
+       typeof r.lesson.en === "string" && typeof r.lesson.hinglish === "string")) &&
       typeof r.confirmed === "boolean" && Array.isArray(r.ids) && r.ids.length && r.ids.length <= 32 &&
       r.ids.every((v, i) => Number.isInteger(v) && v >= 0 && v <= 0xffffffff && (!i || v > r.ids[i-1])));
 
@@ -19,16 +20,19 @@ window.tutorLearning = (() => {
       const saved = localStorage.getItem(key());
       if (!saved) return defaults();
       const data = JSON.parse(saved);
-      if (typeof data.enabled === "boolean" && validRows(data.rows) &&
+      if (typeof data.enabled === "boolean" && validRows(data.rows) && (!data.cloud ||
+          (typeof data.cloud.profile === "string" && Array.isArray(data.cloud.pending))) &&
           (data.previous === null || validRows(data.previous))) return data;
     } catch { /* Browser policy may disable storage. */ }
     return {enabled:false, rows:[], previous:null, unavailable:true};
   }
 
-  function write(data) {
+  function write(data, changes = []) {
+    if (changes.length && data.cloud) data.cloud.pending.push(...changes);
     try {
       localStorage.setItem(key(), JSON.stringify(data));
       refresh();
+      if (changes.length && data.cloud) void sync(true);
       return true;
     } catch {
       control("Summary").textContent = en() ? "Couldn't save in this browser." : "Browser mein save nahi hua.";
@@ -39,9 +43,9 @@ window.tutorLearning = (() => {
   // Numeric feature IDs minimize stored text. They are not a privacy boundary.
   function vector(message) {
     const command = message?.trim().match(/^\/web-basics\s+(?:ask|solve)\s+([\s\S]+)$/);
-    if (!command || command[1].length > 500 || /[\d<>{}\[\]"“”%#=/\\]|'[^'\n]*'|www\.|:\/\//i.test(command[1])) return [];
+    if (!command || command[1].length > 500 || /\b\d|[<>{}\[\]"“”%#=/\\]|'[^'\n]*'|www\.|:\/\//i.test(command[1])) return [];
     const ids = new Set();
-    for (const word of command[1].toLowerCase().match(/[a-z]+/g) || []) {
+    for (const word of command[1].toLowerCase().match(/[a-z][a-z0-9]*/g) || []) {
       if (word.length < 2 || stop.has(word)) continue;
       let id = 2166136261;
       for (const char of word) id = Math.imul(id ^ char.charCodeAt(0), 16777619);
@@ -63,27 +67,25 @@ window.tutorLearning = (() => {
       matches.push({row, similarity});
     }
     // Confirmed labels take priority. Abstain on close calls across topics.
-    const confirmed = matches.filter(m => m.row.confirmed);
-    const candidates = (confirmed.length ? confirmed : matches).sort((a,b) => b.similarity - a.similarity);
+    const corrections = matches.filter(m => m.row.confirmed);
+    const candidates = (corrections.length ? corrections : matches).sort((a,b) => b.similarity - a.similarity);
     const best = candidates[0];
     if (!best) return undefined;
     if (best.similarity < 1 && candidates.some(m => m.row.topic !== best.row.topic && best.similarity - m.similarity < 0.06)) return undefined;
-    return {topic:best.row.topic, confirmed:best.row.confirmed};
+    const {topic, confirmed, lesson} = best.row;
+    return lesson ? {topic,confirmed,lesson} : {topic,confirmed};
   }
 
-  function train(ids, topic, confirmed) {
+  function train(ids, topic, confirmed, lesson) {
     const data = read();
     if (!data.enabled || !ids.length) return "off";
     const prior = data.rows.find(r => r.ids.join() === ids.join());
     if (prior && (!confirmed || (prior.confirmed && prior.topic === topic))) return "known";
     const rows = data.rows.filter(r => r !== prior);
-    if (rows.length === capacity) {
-      const index = rows.findIndex(r => !r.confirmed);
-      if (index < 0 && !confirmed) return "full";
-      rows.splice(Math.max(0, index), 1);
-    }
-    rows.push({ids, topic, confirmed});
-    return write({enabled:true, previous:data.rows, rows}) ? "saved" : "error";
+    const row = {ids, topic, confirmed};
+    if (lesson) row.lesson = lesson;
+    rows.push(row);
+    return write({...data, previous:data.rows, rows}, [{op:"put",row}]) ? "saved" : "error";
   }
 
   function refresh() {
@@ -96,12 +98,20 @@ window.tutorLearning = (() => {
     control("Title").textContent = "Auto-learning";
     control("Undo").textContent = english ? "Undo last" : "Undo";
     control("Clear").textContent = "Clear";
+    const topics = new Map(data.rows.filter(r => r.lesson).map(r => [r.topic, r.lesson.title]));
+    control("Topics").replaceChildren(...Array.from(topics.values(), title => {
+      const li = document.createElement("li");
+      li.textContent = title;
+      return li;
+    }));
     control("Summary").textContent = data.unavailable
       ? (english ? "Browser storage unavailable." : "Browser storage nahi mila.")
-      : (data.enabled ? "" : "Paused · ") + data.rows.length + (english ? " saved in this browser" : " is browser mein saved");
+      : (data.enabled ? "" : "Paused · ") + data.rows.length + (data.rows.length === 1 ? " example · " : " examples · ") +
+        topics.size + (english ? (topics.size === 1 ? " new topic" : " new topics") : (topics.size === 1 ? " naya topic" : " naye topics"));
     control("Info").textContent = english
-      ? "Learns from strong topic matches and your corrections. Shared browser profiles share learning. Pause to stop saving and using it."
-      : "Strong topic matches aur tumhari corrections se seekhta hai. Ek browser profile mein learning shared hai. Pause se seekhna aur use karna rukta hai.";
+      ? "Learns from strong matches and corrections. New questions can go to the AI provider for a lesson and review. AI can make mistakes. Pause stops learning and matching here."
+      : "Strong matches aur corrections se seekhta hai. Naye sawaal lesson aur review ke liye AI provider ko ja sakte hain. AI se galti ho sakti hai. Pause se yahan learning aur matching rukti hai.";
+    refreshSync(data);
   }
 
   function bind() {
@@ -111,17 +121,27 @@ window.tutorLearning = (() => {
     };
     control("Undo").onclick = () => {
       const data = read();
-      if (data.previous) write({enabled:data.enabled, rows:data.previous, previous:null});
+      if (!data.previous) return;
+      const old = new Map(data.previous.map(r => [r.ids.join(),r]));
+      const changes = [];
+      for (const row of data.rows) {
+        const before = old.get(row.ids.join());
+        if (before?.topic === row.topic && before.confirmed === row.confirmed) continue;
+        changes.push({op:"remove",row});
+        if (before) changes.push({op:"put",row:before});
+      }
+      write({...data, rows:data.previous, previous:null},changes);
     };
     control("Clear").onclick = () => {
-      if (!confirm(en() ? "Clear all Web Tutor learning in this browser profile?" :
-        "Is browser profile ki Web Tutor learning clear kar dein?")) return;
       const data = read();
-      write({enabled:data.enabled, rows:[], previous:null});
+      if (!confirm(data.cloud ? (en() ? "Clear learning on all paired devices?" : "Saare linked devices ki learning clear karein?") :
+        (en() ? "Clear Web Tutor learning in this browser?" : "Is browser ki learning clear karein?"))) return;
+      write({enabled:data.enabled, rows:[], previous:null, cloud:data.cloud}, [{op:"clear"}]);
     };
     window.addEventListener("storage", event => {
       if (!event.key || event.key === key()) refresh();
     });
+    bindSync();
     refresh();
   }
 
@@ -138,7 +158,11 @@ window.tutorLearning = (() => {
     const pick = document.createElement("select");
     pick.setAttribute("aria-label", english ? "Teach the correct topic" : "Sahi topic sikhao");
     pick.add(new Option(english ? "Choose topic" : "Topic chuno", ""));
-    for (const [topic,title] of Object.entries(meta.titles).sort((a,b) => a[1].localeCompare(b[1]))) {
+    const lessons = new Map(read().rows.filter(r => r.lesson).map(r => [r.topic,r.lesson]));
+    if (meta.lesson) lessons.set(meta.topic, meta.lesson);
+    const titles = {...meta.titles};
+    for (const [id,lesson] of lessons) titles[id] = lesson.title;
+    for (const [topic,title] of Object.entries(titles).sort((a,b) => a[1].localeCompare(b[1]))) {
       pick.add(new Option(title, topic));
     }
     pick.add(new Option(english ? "None of these" : "Inmein se koi nahi", "other"));
@@ -150,7 +174,7 @@ window.tutorLearning = (() => {
     pick.onchange = () => { save.disabled = !pick.value; };
     save.onclick = () => {
       if (!pick.value) return;
-      const outcome = train(ids, pick.value, true);
+      const outcome = train(ids, pick.value, true, lessons.get(pick.value));
       if (outcome === "off") {
         status.textContent = "Auto-learning paused";
       } else if (outcome === "error") {
@@ -160,16 +184,188 @@ window.tutorLearning = (() => {
         save.disabled = true;
       }
     };
-    status.textContent = meta.personal ? (english ? "Used browser learning" : "Browser ki learning use ki")
+    status.textContent = meta.personal ? (english ? "Used saved learning" : "Saved learning use ki")
       : (english ? "Teach a topic" : "Topic sikhao");
-    if (meta.can_learn && !meta.personal && Object.hasOwn(meta.titles, meta.topic) && ids.length >= 2) {
-      const outcome = train(ids, meta.topic, false);
-      if (outcome === "saved") status.textContent = english ? "Learned in this browser" : "Is browser mein seekha";
+    if (meta.can_learn && !meta.personal && Object.hasOwn(meta.titles, meta.topic) && (ids.length >= 2 || meta.lesson)) {
+      const outcome = train(ids, meta.topic, false, meta.lesson);
+      if (outcome === "saved") status.textContent = meta.lesson
+        ? (english ? "New AI topic learned" : "Naya AI topic seekha")
+        : (english ? "Learned in this browser" : "Is browser mein seekha");
       if (outcome === "error") status.textContent = english ? "Couldn't save." : "Save nahi hua.";
     }
     box.append(status, pick, save);
     row.querySelector(".meta-bar").before(box);
   }
 
-  return {predict, attach, bind, refresh};
+
+  const panel = name => document.getElementById("sync" + name);
+  let running = null;
+  let lastPull = 0;
+  let notice = "";
+
+  function refreshSync(data) {
+    const paired = !!data.cloud;
+    const english = en();
+    panel("Start").hidden = paired;
+    panel("Linked").hidden = !paired;
+    panel("State").textContent = running ? "Syncing…" : !paired ? "Off" : notice ? "Check sync"
+      : data.cloud.pending.length ? "Pending" : "Synced";
+    panel("Help").textContent = paired
+      ? (english ? "On another device choose Connect and enter your code. Keep it private. Anyone with it can read and change your learning."
+        : "Doosre device par code daal kar Connect karo. Code private rakho. Isse tumhari learning dekhi aur badli ja sakti hai.")
+      : (english ? "Save examples and AI lessons to a private server profile. Start here or enter an existing code to merge this browser's learning."
+        : "Examples aur AI lessons private server profile mein save honge. Yahan shuru karo ya purana code daal kar is browser ki learning jodo.");
+    const unavailable = state.auth.tutor_sync === false;
+    panel("Notice").textContent = notice || (unavailable ? (english ? "Server storage is not connected." : "Server storage connect nahi hai.") : "");
+    for (const name of ["Create","Join","Now","Show","Leave"]) {
+      panel(name).disabled = !!running || ((data.unavailable || unavailable) && name !== "Leave");
+    }
+  }
+
+  function hideCode() {
+    panel("Output").hidden = true;
+    panel("Output").value = "";
+    panel("Input").value = "";
+    panel("Show").textContent = "Show code";
+  }
+
+  async function requestSync(body) {
+    const res = await fetch("/api/tutor/sync", {
+      method:"POST", credentials:"same-origin", cache:"no-store",
+      headers:{"Content-Type":"application/json", "X-PCP-Tutor":"sync"},
+      body: JSON.stringify(body), signal:AbortSignal.timeout(30000)
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      const error = new Error(typeof data.detail === "string" ? data.detail : "Try sync again.");
+      error.status = res.status;
+      throw error;
+    }
+    return data;
+  }
+
+  async function exchange(action) {
+    const originalKey = key();
+    const initial = read();
+    const code = action === "join" ? panel("Input").value.trim() : "";
+    if (action === "join" && !/^[A-Za-z0-9_-]{32}$/.test(code)) {
+      notice = en() ? "Enter the full 32-character code." : "Poora 32 character ka code daalo.";
+      return;
+    }
+    const pairing = action === "create" || action === "join";
+    if (!pairing && !initial.cloud) return;
+    if (action === "leave" && !confirm(en() ? "Remove this device's copy? Keep your code to reconnect." :
+        "Is device ki copy hataayein? Dobara connect karne ke liye code save kar lo.")) return;
+    if (action === "leave" && initial.cloud.pending.length) {
+      notice = "Sync pending changes before unlinking.";
+      return;
+    }
+    const changes = pairing ? initial.rows.map(row => ({op:"put",row})) :
+      action === "sync" ? initial.cloud.pending : [];
+    const profile = initial.cloud?.profile || "";
+    const result = await requestSync({action, code, profile, revision:initial.cloud?.revision || 0, changes});
+    if (key() !== originalKey) return;
+    if (action === "code") {
+      if (document.hidden || !panel("Panel").open || !document.getElementById("practice").open) return;
+      panel("Output").value = result.code;
+      panel("Output").hidden = false;
+      panel("Show").textContent = "Hide code";
+      panel("Output").select();
+      return;
+    }
+    hideCode();
+    if (action === "leave") {
+      localStorage.removeItem(key());
+      lastPull = 0;
+      return;
+    }
+    const now = read();
+    if (!validRows(result.rows) || !result.profile) throw new Error("Invalid sync response");
+    if ((now.cloud?.profile || "") !== profile) return;
+    // An answer may have arrived while the server was saving. Retain those later edits.
+    if (!pairing && now.cloud.revision > result.revision) return;
+    const pending = pairing ? [] : now.cloud.pending.slice();
+    if (pairing) {
+      const before = new Map(initial.rows.map(r => [r.ids.join(),r]));
+      for (const row of now.rows) {
+        if (JSON.stringify(before.get(row.ids.join())) !== JSON.stringify(row)) pending.push({op:"put",row});
+        before.delete(row.ids.join());
+      }
+      for (const row of before.values()) pending.push({op:"remove",row});
+    } else if (JSON.stringify(pending.slice(0,changes.length)) === JSON.stringify(changes)) {
+      pending.splice(0,changes.length);
+    }
+    const rows = pending.length ? now.rows : result.rows;
+    const same = rows.length === now.rows.length && rows.every((r,i) => {
+      const other = now.rows[i];
+      return r.ids.join() === other.ids.join() && r.topic === other.topic && r.confirmed === other.confirmed;
+    });
+    // A server refresh from another device invalidates the previous local undo snapshot.
+    if (!write({enabled:now.enabled, rows, previous:same ? now.previous : null,
+        cloud:{profile:result.profile, revision:result.revision, pending}})) {
+      throw new Error("Not enough browser storage for this profile.");
+    }
+    lastPull = Date.now();
+    if (pending.length) await exchange("sync");
+  }
+
+  function startExchange(action) {
+    if (running) return running;
+    notice = "";
+    running = exchange(action).catch(error => {
+      if (error.status === 401 && read().cloud) {
+        const now = read();
+        delete now.cloud;
+        write(now);
+        notice = error.message;
+      } else if (error.status === 409 && read().cloud?.pending.some(c => c.op === "clear")) {
+        const now = read();
+        const clear = now.cloud.pending.map(c => c.op).lastIndexOf("clear");
+        now.cloud.pending.splice(0,clear+1);
+        write(now);
+        notice = "Another device updated this profile. Sync now, then confirm Clear again.";
+      } else {
+        notice = error.status || error.message.startsWith("Not enough") ? error.message :
+          (en() ? "Sync failed. Check your connection and retry." : "Sync nahi hua. Connection check karke retry karo.");
+      }
+    }).finally(() => {
+      running = null;
+      refresh();
+    });
+    refresh();
+    return running;
+  }
+
+  function sync(force = false) {
+    if (running) return running;
+    const data = read();
+    if (!data.cloud || state.auth.tutor_sync === false || (!force && !data.cloud.pending.length && Date.now()-lastPull < 5000)) return;
+    return startExchange("sync");
+  }
+
+  async function prepare(message) {
+    if (!vector(message).length || !read().enabled) return {};
+    await sync(true);
+    return {learn_topics: read().enabled, tutor_hint: predict(message)};
+  }
+
+  function bindSync() {
+    panel("Create").onclick = () => startExchange("create");
+    panel("Join").onclick = () => startExchange("join");
+    panel("Input").onkeydown = event => {
+      if (event.key === "Enter") { event.preventDefault(); panel("Join").click(); }
+    };
+    panel("Output").onkeydown = event => { if (event.key === "Enter") event.preventDefault(); };
+    panel("Show").onclick = () => panel("Output").hidden ? startExchange("code") : hideCode();
+    panel("Now").onclick = () => sync(true);
+    panel("Leave").onclick = () => startExchange("leave");
+    panel("Panel").ontoggle = () => { if (!panel("Panel").open) hideCode(); };
+    document.getElementById("practice").addEventListener("close", hideCode);
+    window.addEventListener("online", () => sync(true));
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) hideCode();
+      else if (document.getElementById("practice").open) void sync();
+    });
+  }
+  return {predict, attach, bind, refresh, sync, prepare};
 })();

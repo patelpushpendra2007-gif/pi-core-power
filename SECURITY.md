@@ -9,22 +9,26 @@ happened, and which version you used.
 
 - Only the owner can use files, the terminal, the sandbox, memory, projects, plugins and model settings. On your own
   computer that is anyone using it through `localhost`. On a server it needs `PCP_ACCESS_TOKEN`.
-- Visitors can only chat, with a limit for each visitor. Set `PCP_GUEST_CHAT=off` to stop that too.
+- Visitors have limited chat and Web Tutor access. Set `PCP_GUEST_CHAT=off` to disable both.
 - Web Practice uses the same chat limits. The quiz sends ten choice letters for comparison.
-  Custom questions use normal chat storage. For layout questions the configured model may
+  Calculations and base lesson replies use normal chat storage. For layout questions the configured model may
   receive the question to identify the operation and numbers. A fixed Python process gets
   only the bundled samples or a validated operation and bounded numbers or Unicode code points.
   It runs without a shell. The browser checks custom results with built-in APIs and a blank,
   script-free frame for CSS layout. Treat agreement as a learning aid. Both checks rely on
   the same interpretation of the question.
-- Web Tutor saves numeric word identifiers, topic labels and correction flags in browser
-  storage for this site, separated by owner or guest role. Word identifiers can be guessed.
-  Use only practice text. Anyone using the same browser profile can access site storage.
-  The server receives the current question and, for a personal match, a proposed topic
-  and confirmation flag. A hint can select a built-in lesson or decline the topic for that
-  request. It cannot edit shared weights, run tools or supply lesson text. Clearing learning
-  removes the stored examples and undo snapshot for the current role. Normal chat storage
-  is separate.
+- Web Tutor auto-learning may send a concept question and bilingual draft to the configured
+  provider for generation and review. AI reviews can miss errors. Saved lessons are
+  validated text for display and never change shared weights or invoke tools.
+- Learning includes numeric word identifiers, topic labels, correction flags and generated
+  lessons. Word identifiers can be guessed and lessons may repeat question details.
+  Use only sample text. People sharing a browser profile can access site storage.
+  Owner and guest copies are separate. Matching hints may include a saved lesson.
+- **Device sync** is opt-in. A pairing code grants read and write access to one learning
+  profile. Keep it private. Paired devices use a role-specific HttpOnly cookie. Profile
+  sync excludes chat history and the original question field. **Clear** replaces the
+  active learning set with an empty one. Disconnected devices may retain cached copies
+  until they sync. **Unlink** removes one device's copy and cookie. It leaves the code valid.
 - `.env` files cannot be read through the app, and keys are removed from the terminal's environment.
 - Terminal commands that are more than simple inspection wait for approval.
 
