@@ -71,6 +71,7 @@ const modeDescriptions = {
   deep: "Your chosen model with a silent Critic review and full verification.",
   code: "Reads, edits and tests files step by step. Commands wait for your approval.",
   ctf: "Decodes, analyses and solves challenge files, and explains each step.",
+  webctf: "Owner only. Solves an authorized web CTF lab with scope-locked HTTP probing. Name the target below.",
 };
 
 function qualityStarFactor() {
@@ -1271,6 +1272,8 @@ function bindEvents() {
   el("responseModeSelect").addEventListener("change", (event) => {
     state.mode = event.target.value;
     el("responseModeHint").textContent = modeDescriptions[state.mode];
+    const scopePanel = el("webctfScopePanel");
+    if (scopePanel) scopePanel.hidden = state.mode !== "webctf";
     updateCoreState();
     const shell = document.querySelector(".app-shell");
     shell.classList.remove("mode-changing");
@@ -1464,6 +1467,11 @@ async function sendMessage() {
     project_id: state.activeProjectId || null,
     attachments: [...state.attachments],
   };
+  if (state.mode === "webctf") {
+    const target = (el("webctfTargetUrl")?.value || "").trim();
+    const flagFormat = (el("webctfFlagFormat")?.value || "").trim();
+    payload.ctf_scope = { target_url: target, flag_format: flagFormat };
+  }
   state.attachments = [];
   renderAttachments();
   state.streaming = true;
@@ -1560,6 +1568,7 @@ const modeLabels = {
   deep: "Deep Pro",
   code: "Coding Agent",
   ctf: "CTF Solver",
+  webctf: "Web CTF Agent",
 };
 
 async function runCodeSlashCommand(text, pending) {

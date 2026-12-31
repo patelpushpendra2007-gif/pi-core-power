@@ -52,8 +52,18 @@
           <option value="deep" selected>Deep Pro</option>
           <option value="code">Coding Agent</option>
           <option value="ctf">CTF Solver</option>
+          <option value="webctf">Web CTF Agent (owner)</option>
         </select>
         <div id="responseModeHint" class="status-pill">Your chosen model with a silent Critic review and full verification.</div>
+        <div id="webctfScopePanel" class="webctf-scope" hidden>
+          <label for="webctfTargetUrl">Authorized lab target (in-scope only)</label>
+          <input id="webctfTargetUrl" type="text" placeholder="http://127.0.0.1:8000  or  http://localhost:3000" autocomplete="off" />
+          <label for="webctfFlagFormat">Flag format (regex, optional)</label>
+          <input id="webctfFlagFormat" type="text" placeholder="flag\{.*\}" autocomplete="off" />
+          <p class="webctf-note">The agent may reach only this host. Use it on your own authorized CTF lab in an
+          isolated setup. A full browser and a shell (sqlmap, ffuf, nmap) are not available on the hosted site; for
+          those, run CTF-Forge locally. Leave blank to name the target inside your message instead.</p>
+        </div>
         <label for="responseStyleSelect">Writing Style</label>
         <select id="responseStyleSelect">
           <option value="normal">Normal</option>

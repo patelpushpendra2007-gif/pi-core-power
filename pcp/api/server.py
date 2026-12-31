@@ -34,11 +34,14 @@ class ChatRequest(BaseModel):
     multi_agent: bool = True
     verify: bool | None = None
     skip_clarification: bool = False
-    mode: Literal["critical", "balanced", "deep", "code", "ctf"] = "deep"
+    mode: Literal["critical", "balanced", "deep", "code", "ctf", "webctf"] = "deep"
     extended_thinking: bool = False
     response_style: Literal["normal", "concise", "explanatory", "formal", "hinglish_peer"] = "normal"
     project_id: str | None = None
     attachments: list[Attachment] = Field(default_factory=list)
+    # Authorized scope for the owner-only Web CTF agent (mode="webctf"): the lab target the
+    # owner names and any extra in-scope hosts. Ignored in every other mode.
+    ctf_scope: dict[str, Any] | None = None
 
 
 class ModelSwitchRequest(BaseModel):
@@ -338,6 +341,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
                 extended_thinking=req.extended_thinking,
                 response_style=req.response_style,
                 project_id=req.project_id,
+                ctf_scope=req.ctf_scope,
             )
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -382,6 +386,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
                         extended_thinking=req.extended_thinking,
                         response_style=req.response_style,
                         project_id=req.project_id,
+                        ctf_scope=req.ctf_scope,
                         on_token=on_token,
                         on_event=on_agent_event,
                     )
