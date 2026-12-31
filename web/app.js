@@ -1482,6 +1482,9 @@ async function sendMessage() {
     if (!state.auth.local_practice && /^\/web-basics\s+solve\s+(all|[1-9]|10)$/.test(text)) {
       payload.practice_choices = await practiceBrowserChoices();
     }
+    if (!payload.attachments.length && text.startsWith("/web-basics")) {
+      payload.tutor_hint = window.tutorLearning?.predict(text);
+    }
     const res = await apiFetch("/api/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1535,7 +1538,7 @@ async function sendMessage() {
     });
     if (completed) {
       pending.row.remove();
-      appendAssistantResponse(completed);
+      appendAssistantResponse(completed, text);
       if (completed.provider_used === "web-practice" || completed.provider_used === "local-practice") {
         el("chatFeed").lastElementChild.scrollIntoView({ block: "start" });
       }
@@ -2428,7 +2431,7 @@ function appendAssistantPending(mode) {
   return { row, bubble, checklist, started: false, buffer: "" };
 }
 
-function appendAssistantResponse(resp) {
+function appendAssistantResponse(resp, message = "") {
   if (resp.practice_example) resp.answer = verifyPracticeExample(resp);
   const row = document.createElement("div");
   row.className = "msg-row assistant";
@@ -2484,6 +2487,7 @@ function appendAssistantResponse(resp) {
     ? `<details class="thought-process"><summary>Thought Process · ${Number(resp.thinking_seconds || 0).toFixed(1)}s</summary><pre>${escapeHtml(resp.internal_thinking)}</pre></details>`
     : "";
   row.innerHTML = `${thoughtHtml}<div class="msg-bubble markdown-body">${renderMarkdown(resp.answer)}</div>${metaHtml}${detailsHtml}`;
+  if (resp.tutor_feedback) window.tutorLearning?.attach(row, message, resp);
   el("chatFeed").appendChild(row);
   const messageElement = row.querySelector(".markdown-body");
   if (typeof window.renderMathInElement === "function" && messageElement) {

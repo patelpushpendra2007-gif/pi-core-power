@@ -184,6 +184,20 @@ class WorkspaceChange(BaseModel):
     diff: str
 
 
+class TutorHint(BaseModel):
+    """A device-local topic prediction for the current question only."""
+
+    topic: str = Field(pattern=r"^[a-z_]{1,32}$")
+    confirmed: bool = Field(default=False, strict=True)
+
+
+class TutorFeedback(BaseModel):
+    topic: str
+    personal: bool
+    can_learn: bool
+    titles: dict[str, str]
+
+
 class PracticeExample(BaseModel):
     """Numeric operands for one browser-side calculation and the server's answer."""
 
@@ -218,5 +232,6 @@ class PCPResponse(BaseModel):
     model_requested: str = ""
     skills_used: list[str] = Field(default_factory=list)
     practice_example: PracticeExample | None = None
+    tutor_feedback: TutorFeedback | None = None
     latency_ms: int = 0
     ttft_ms: int = 0

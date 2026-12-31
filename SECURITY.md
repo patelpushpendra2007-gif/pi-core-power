@@ -17,6 +17,14 @@ happened, and which version you used.
   It runs without a shell. The browser checks custom results with built-in APIs and a blank,
   script-free frame for CSS layout. Treat agreement as a learning aid. Both checks rely on
   the same interpretation of the question.
+- Web Tutor saves numeric word identifiers, topic labels and correction flags in browser
+  storage for this site, separated by owner or guest role. Word identifiers can be guessed.
+  Use only practice text. Anyone using the same browser profile can access site storage.
+  The server receives the current question and, for a personal match, a proposed topic
+  and confirmation flag. A hint can select a built-in lesson or decline the topic for that
+  request. It cannot edit shared weights, run tools or supply lesson text. Clearing learning
+  removes the stored examples and undo snapshot for the current role. Normal chat storage
+  is separate.
 - `.env` files cannot be read through the app, and keys are removed from the terminal's environment.
 - Terminal commands that are more than simple inspection wait for approval.
 

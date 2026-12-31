@@ -287,6 +287,17 @@
         <label id="practiceSampleLabel" for="practiceExamples">Examples</label>
         <select id="practiceExamples"></select>
       </div>
+      <section class="learning-controls" aria-labelledby="learningTitle">
+        <div class="learning-actions">
+          <label><input type="checkbox" id="learningToggle" checked> <span id="learningTitle">Auto-learning</span></label>
+          <button type="button" id="learningUndo" disabled>Undo</button>
+          <button type="button" id="learningClear" disabled>Clear</button>
+        </div>
+        <details>
+          <summary id="learningSummary"></summary>
+          <p id="learningInfo"></p>
+        </details>
+      </section>
       <p id="practiceFormStatus" role="status"></p>
       <div class="practice-submit">
         <small id="practiceMethods">Concept ya hisaab</small>
@@ -333,6 +344,7 @@
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
   <script src="/static/web-practice-checks.js"></script>
   <script src="/static/custom-practice.js"></script>
+  <script src="/static/tutor-learning.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/web-practice.js"></script>
 </body>

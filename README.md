@@ -37,6 +37,27 @@ name under the reply. It can miss a topic or choose a related one. Try naming th
 concept if that happens. The model uses no chat history, API key or external inference service.
 See the [training data, measured results and rebuild instructions](training/web_tutor/README.md).
 
+#### Auto-learning
+
+**Web Practice → Apna question / My question** has an **Auto-learning** switch, on by
+default. It applies to concept questions from the panel and `/web-basics ask` in chat.
+After a strong topic prediction that also matches a unique lesson in the reference text,
+the browser learns the wording. Try asking *CSS Grid or flexbox for mosaic tiles?*
+and then *Mosaic tiles*. Look for **Learned in this browser** and **Used browser learning**.
+
+If a topic is wrong or missing, choose one under the reply and click **Teach** or
+**Sikhao**. Choose **None of these** to teach the tutor to decline a similar question.
+Your correction applies to future matches. You can pause both learning and personalization,
+undo the last update, or clear the saved examples from the question panel.
+This changes how the existing lessons are selected. It leaves the shared model and
+general chat provider unchanged.
+
+Up to 64 active examples and one undo snapshot stay in this site's browser storage.
+They survive reloads until cleared or evicted. People sharing the same browser profile
+and access role share this learning. It does not sync between devices. Use sample data only.
+
+#### Calculations
+
 Supported calculations include CSS box and grid widths, percentages, vw, rem, em, proportional
 image sizing, RGB and hex colors, HTTP status and conditional GET simulations, JSON counts,
 UTF-8 bytes, JavaScript string length and GET form encoding for a field named `q`.

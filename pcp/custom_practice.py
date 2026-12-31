@@ -9,7 +9,7 @@ import re
 from collections import Counter
 from http import HTTPStatus
 
-from pcp.tutor.model import lesson_for
+from pcp.tutor.model import match_lesson
 from pcp.web_practice import PracticeError, _HOSTED_SLOTS, _run
 
 _GUIDE = {
@@ -230,17 +230,23 @@ def _calculate(task):
         _HOSTED_SLOTS.release()
 
 
-async def solve_example(question, brain, lang):
-    # A written lesson never starts a worker or reports browser verification.
-    if not any(ch.isdigit() for ch in question):
-        _validate_question(question, lang)
-        lesson = lesson_for(question, lang)
-        if lesson:
-            return lesson, None
+async def answer_practice(question, brain, lang, hint=None):
+    _validate_question(question, lang)
+    lesson, feedback = match_lesson(question, lang, hint)
+    if feedback:
+        return lesson or _GUIDE[lang], None, feedback
     kind, values = await interpret(question, brain, lang)
     task = {"kind": kind, "values": values}
     result, calculation = await asyncio.to_thread(_calculate, task)
     title, english, hinglish = _EXPLAIN[kind]
     answer = (f"### {title}\n\n**Server Python** {calculation} → `{result}`\n\n"
               + (english if lang == "en" else hinglish))
-    return answer, {**task, "result": result}
+    return answer, {**task, "result": result}, None
+
+
+async def solve_example(question, brain, lang):
+    """Keep the two-part result for callers without browser feedback controls."""
+    answer, example, feedback = await answer_practice(question, brain, lang)
+    if feedback and feedback["topic"] == "other":
+        raise PracticeError(answer)
+    return answer, example

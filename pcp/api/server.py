@@ -23,12 +23,13 @@ from pcp.api.security import OWNER_COOKIE, SESSION_SECONDS, AccessPolicy, Securi
 from pcp.core.access import current_access
 from pcp.core.language import list_supported_languages
 from pcp.core.orchestrator import PCPOrchestrator
-from pcp.core.types import Attachment, PCPResponse
+from pcp.core.types import Attachment, PCPResponse, TutorHint
 
 
 class ChatRequest(BaseModel):
     message: str = Field(max_length=200_000)
     practice_choices: str | None = Field(default=None, max_length=10, pattern=r"^[ABC]{10}$")
+    tutor_hint: TutorHint | None = None
     session_id: str = "default"
     user_id: str = "default"
     preferred_language: str | None = None
@@ -333,6 +334,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
             resp = await pcp_engine.handle_message(
                 text=req.message,
                 practice_choices=req.practice_choices,
+                tutor_hint=req.tutor_hint,
                 session_id=req.session_id,
                 user_id=req.user_id,
                 attachments=req.attachments,
@@ -378,6 +380,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
                     response = await pcp_engine.handle_message(
                         text=req.message,
                         practice_choices=req.practice_choices,
+                        tutor_hint=req.tutor_hint,
                         session_id=req.session_id,
                         user_id=req.user_id,
                         attachments=req.attachments,
