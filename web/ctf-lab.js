@@ -114,6 +114,30 @@
       cmds: ["exiftool -gps* photo.jpg", "dig +short TXT example.com"],
       prompt: "Create a structured CTF OSINT verification checklist for this clue: ",
     },
+    {
+      cat: "Privilege Escalation Audit (8-Repo Master)",
+      desc: "Audit & harden sudo policy, SUID/SGID, capabilities, cron/PATH/wildcards, docker/lxd groups, writable configs, and outdated kernels (Ignitetechnologies).",
+      cmds: ["find / -perm -4000 -type f 2>/dev/null  # audit SUID binaries", "getcap -r / 2>/dev/null  # audit Linux capabilities"],
+      prompt: "/ctf-master-playbook Audit and explain hardening steps for this authorized Linux lab privilege-escalation scenario: ",
+    },
+    {
+      cat: "Boot2Root, VulnHub & AD Labs",
+      desc: "Structured enumeration, trust-boundary review, Active Directory hygiene (OSCP/CRTE/eCPPT style), and remediation notes (Vulnhub-CTF-Writeups + Pentest-Everything).",
+      cmds: ["id && uname -a && ss -tulnp  # read-only local baseline", "cat /etc/os-release"],
+      prompt: "/ctf-master-playbook Guide me through structured enumeration and defensive analysis for this authorized lab VM: ",
+    },
+    {
+      cat: "Kernel Security & Mitigations",
+      desc: "Conceptual Linux kernel memory-safety bug classes (UAF, OOB, races) and hardening checks: KASLR, SMEP, SMAP, KPTI, slab hardening (Kernel-Exploit-Dojo).",
+      cmds: ["sysctl kernel.kptr_restrict kernel.dmesg_restrict", "grep -E 'smep|smap|pti' /proc/cpuinfo | head -n 1"],
+      prompt: "/ctf-master-playbook Explain the kernel security concept, root cause, and mitigation checks for: ",
+    },
+    {
+      cat: "AWD Defense & Writeup Template",
+      desc: "Standardized CTF writeups (Dvd848 + perfectblue clarity & rigor) plus rapid backup/patch/verify AWD defense mindset (susers/Writeups).",
+      cmds: ["cp -a app/ app.bak.$(date +%s)  # snapshot before patching"],
+      prompt: "/ctf-master-playbook Generate a clean standardized CTF writeup (with detection & fix) for: ",
+    },
   ];
 
   let dialog = null;

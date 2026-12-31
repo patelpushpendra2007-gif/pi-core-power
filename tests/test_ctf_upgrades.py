@@ -121,3 +121,33 @@ async def test_code_agent_ctf_pre_triage_injects_verified_findings(orchestrator)
     assert any(t.tool_name == "ctf_decode" and t.success for t in res.traces)
     assert any(s.agent_name == "CTF solver" and "pre-triage" in s.action.lower() for s in res.steps)
     assert any("CTF Pre-Triage Findings" in m["content"] for call in provider.calls for m in call["messages"])
+
+
+def test_ctf_master_playbook_skill_loads_and_routes(orchestrator) -> None:
+    skill = orchestrator.skills.get("ctf-master-playbook")
+    assert skill is not None
+    assert skill.category == "CTF"
+    for repo in (
+        "Ignitetechnologies/Privilege-Escalation",
+        "Ignitetechnologies/Vulnhub-CTF-Writeups",
+        "Adamkadaban/CTFs",
+        "susers/Writeups",
+        "perfectblue/ctf-writeups",
+        "Dvd848/CTFs",
+        "mito753/Kernel-Exploit-Dojo",
+        "The-Viper-One/Pentest-Everything",
+    ):
+        assert repo in skill.body
+
+    for prompt in (
+        "Explain Linux privilege escalation auditing in my VulnHub lab",
+        "How do KASLR and SMEP kernel mitigation checks work?",
+        "Give me an AWD attack defense writeup template",
+        "OSCP Active Directory lab checklist please",
+    ):
+        selected = orchestrator.skills.select(prompt)
+        assert any(s.name == "ctf-master-playbook" for s in selected), prompt
+
+    # Must not hijack unrelated general prompts
+    assert orchestrator.skills.select("Hello") == []
+    assert orchestrator.skills.select("Resume the last task") == []
