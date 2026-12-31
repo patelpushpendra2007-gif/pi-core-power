@@ -265,14 +265,16 @@ class PCPOrchestrator:
                 ttft_ms=_elapsed_ms(start_time),
             )
 
-        # A fixed walkthrough never falls through to a model guess.
+        # Web Practice has its own bounded calculator and local topic model.
         if practice_command:
             from pcp.custom_practice import solve_example
+            from pcp.tutor.model import MODEL_NAME as tutor_name
             from pcp.web_practice import PracticeError, USAGE, demonstrate
 
             lang_info = get_language_info("en" if preferred_language == "en" else "hinglish")
             match = re.fullmatch(r"solve\s+(all|[1-9]|10)", user_text)
             example = None
+            practice_model = ""
             try:
                 if not skill or skill.source != "built-in":
                     raise PracticeError("The built-in web-basics skill is not enabled.")
@@ -284,6 +286,8 @@ class PCPOrchestrator:
                     parts = user_text.split(maxsplit=1)
                     question = parts[1] if len(parts) == 2 else ""
                     answer, example = await solve_example(question, self.brain, lang_info.code)
+                    if example is None:
+                        practice_model = tutor_name
                 else:
                     raise PracticeError(USAGE)
                 for role, content in (("user", "/web-basics " + user_text), ("assistant", answer)):
@@ -296,7 +300,7 @@ class PCPOrchestrator:
             return PCPResponse(
                 answer=answer, session_id=session_id, language=lang_info, safety=safety_in,
                 provider_used="local-practice" if current_access().local else "web-practice",
-                practice_example=example, model_used=used_models[-1].model if used_models else "",
+                practice_example=example, model_used=practice_model or (used_models[-1].model if used_models else ""),
                 skills_used=[skill.name] if skill else [],
                 latency_ms=_elapsed_ms(start_time), ttft_ms=first_token_ms or _elapsed_ms(start_time),
             )

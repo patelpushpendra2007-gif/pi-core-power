@@ -121,6 +121,7 @@ async function practiceBrowserChoices(questions) {
     }
   });
   part("Close").onclick = () => dialog.close();
+  const conceptExample = ["Tutor · Layout", "Flexbox aur Grid mein farak kya hai?", "When should I choose Grid instead of Flexbox?"];
   const examples = [
     ["CSS Grid", "900px grid mein 3 equal columns aur 12px gap hai. Ek column kitna wide hai?",
       "A 900px grid has 3 equal columns and a 12px gap. How wide is each column?"],
@@ -137,14 +138,18 @@ async function practiceBrowserChoices(questions) {
     ["JSON", 'JSON [1, 2, [3, 4]] mein kitne top-level items hain?', 'Count the top-level JSON items in [1, 2, [3, 4]].'],
     ["Cache", 'GET mein If-None-Match "v5" aur ETag "v5" hain. Status kya hoga?',
       'What status does a GET with If-None-Match "v5" and ETag "v5" return?'],
+    conceptExample,
+    ["Tutor · HTML", "Image ka alt text kyun zaroori hai?", "Why should an image have alt text?"],
+    ["Tutor · JS", "JavaScript mein let aur const ka farak samjhao.", "How are let and const different?"],
   ];
   function updateCustomLanguage() {
     const en = lang.value === "en";
     part("Own").textContent = en ? "My question" : "Apna question";
     part("Label").textContent = en ? "Ask a web question" : "Apna sawaal likho";
-    part("Help").textContent = en ? "Use sample values. Leave out links, passwords and code." :
-      "Example values use karo. Links, passwords aur code mat daalo.";
-    part("Input").placeholder = examples[0][en ? 2 : 1];
+    part("Help").textContent = en ? "Ask Web Tutor about a concept or give values for a calculation. Leave out links, passwords and code." :
+      "Web Tutor se concept samjho ya calculation ke liye values do. Links, passwords aur code mat daalo.";
+    part("Input").placeholder = conceptExample[en ? 2 : 1];
+    part("Methods").textContent = en ? "Lesson or calculation" : "Concept ya hisaab";
     part("Examples").replaceChildren(new Option(en ? "Try an example" : "Example chuno", ""),
       ...examples.map(([title], i) => new Option(title, String(i))));
   }
@@ -185,8 +190,9 @@ async function practiceBrowserChoices(questions) {
     dialog.close();
     appendUserBubble(question || message);
     const pending = appendAssistantPending("balanced");
-    pending.bubble.textContent = lang.value === "en" ? "Checking with Python and your browser…"
-      : "Python aur tumhare browser mein check kar raha hoon…";
+    pending.bubble.textContent = question
+      ? (lang.value === "en" ? "Reading your question…" : "Sawaal padh raha hoon…")
+      : (lang.value === "en" ? "Checking with Python and your browser…" : "Python aur tumhare browser mein check kar raha hoon…");
     state.streaming = true;
     updateCoreState();
     try {
@@ -208,7 +214,7 @@ async function practiceBrowserChoices(questions) {
       appendAssistantResponse(result);
       el("chatFeed").lastElementChild.scrollIntoView({ block: "start" });
     } catch {
-      pending.bubble.textContent = "Could not finish both checks. Reload Web Practice and try again.";
+      pending.bubble.textContent = "Web Practice couldn't finish. Please try again.";
     } finally {
       state.streaming = false;
       updateCoreState();

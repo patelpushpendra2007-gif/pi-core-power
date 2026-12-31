@@ -1,0 +1,266 @@
+{
+  "flex_grid": {
+    "title": "Flexbox vs Grid",
+    "en": [
+      "Use Flexbox to arrange items along one axis at a time. Grid lets rows and columns share track boundaries. A wrapping flex container lays out each line independently.",
+      "For a navigation bar, Flexbox can space links across a row. For a photo gallery with aligned columns on every row, try Grid."
+    ],
+    "hinglish": [
+      "Flexbox ek waqt mein ek direction mein items arrange karta hai. Wrap hone par har line apni space alag baantti hai. Grid mein rows aur columns ki boundaries saath set kar sakte ho.",
+      "Navbar ke links ek line mein rakhne ke liye Flexbox try karo. Gallery mein har row ki photos ko same columns mein rakhna ho toh Grid kaam aayega."
+    ]
+  },
+  "flex_axes": {
+    "title": "Flexbox alignment",
+    "en": [
+      "`justify-content` distributes free space along the main axis. `align-items` aligns items on the cross axis. Changing `flex-direction` from row to column swaps those axes.",
+      "Give a flex parent some extra height. Set both properties to `center` to put one child in the middle. Without extra room there is no space to distribute."
+    ],
+    "hinglish": [
+      "`justify-content` main axis par khaali space baantta hai. `align-items` doosri axis par alignment karta hai. `flex-direction` ko row se column karoge toh axes badal jaayengi.",
+      "Flex parent ko child se zyada height do. Dono properties ko `center` karo. Ab child beech mein aayega. Extra space hi na ho toh centering ka fark nahi dikhega."
+    ]
+  },
+  "spacing": {
+    "title": "Margin vs padding",
+    "en": [
+      "Padding is the space between the content and border. Margin sits outside the border. The background normally covers padding and leaves the margin unpainted.",
+      "To give a button label breathing room inside its colored area, add padding. To separate the button from nearby text, add margin."
+    ],
+    "hinglish": [
+      "Padding content aur border ke beech ki jagah hai. Margin border ke bahar hota hai. Background aam taur par padding tak dikhta hai aur margin khaali rehta hai.",
+      "Button ke text aur uske edge ke beech jagah ke liye padding badhao. Button aur paas ke text ke beech jagah ke liye margin badhao."
+    ]
+  },
+  "box_sizing": {
+    "title": "CSS box sizing",
+    "en": [
+      "With `content-box`, the declared width describes the content. Padding and borders add to the total. With `border-box`, the declared width includes both. Margins sit outside either box.",
+      "For a width of 200px, 10px padding and a 2px border on each side, the outer width is 224px with `content-box` and 200px with `border-box`."
+    ],
+    "hinglish": [
+      "`content-box` mein width sirf content ki hoti hai. Padding aur border jodne se total badhta hai. `border-box` mein dono width ke andar aate hain. Margin hamesha bahar hai.",
+      "Width 200px, dono taraf 10px padding aur 2px border ho toh `content-box` se 224px aur `border-box` se 200px total width milegi."
+    ]
+  },
+  "visibility": {
+    "title": "Hiding elements in CSS",
+    "en": [
+      "`visibility: hidden` leaves the box in the layout. `display: none` removes its layout box. In both cases the element still exists in the DOM.",
+      "Hide the middle of three buttons. With hidden the gap stays. With none the third button can move into the gap."
+    ],
+    "hinglish": [
+      "`visibility: hidden` se element dikhta nahi lekin uski jagah rehti hai. `display: none` se layout mein uska box hat jaata hai. Dono cases mein element DOM mein rehta hai.",
+      "Teen buttons mein se beech wala chhupao. Hidden se khaali jagah bachegi. None se teesra button us jagah aa sakta hai."
+    ]
+  },
+  "position": {
+    "title": "CSS positioning",
+    "en": [
+      "A relative box keeps its place in the normal flow. An absolute box leaves the flow and uses its containing block, often the nearest positioned ancestor. Fixed usually follows the viewport. Sticky follows the flow until a scroll threshold is reached within its container.",
+      "Give a card relative positioning and its corner badge absolute positioning. For a section heading that sticks during scrolling, try sticky positioning with `top: 0`."
+    ],
+    "hinglish": [
+      "Relative box ki original jagah bani rehti hai. Absolute box normal flow se nikal kar apne containing block se position leta hai, aksar paas wale positioned parent se. Fixed aam taur par viewport ke saath rehta hai. Sticky scroll ki limit aane par container ke andar rukta hai.",
+      "Card par relative aur uske corner badge par absolute try karo. Scroll karte waqt section heading ko upar rokne ke liye sticky ke saath `top: 0` do."
+    ]
+  },
+  "specificity": {
+    "title": "Which CSS rule wins?",
+    "en": [
+      "First compare cascade origin, importance and layers. For otherwise equal rules, compare the number of IDs, then classes, attributes and pseudo-classes, then element types and pseudo-elements. If specificity and scope proximity tie, the later declaration wins.",
+      "In the same layer, a class selector like `.notice` outweighs the type selector `p` for a paragraph with that class, even when the type rule appears later."
+    ],
+    "hinglish": [
+      "Pehle cascade origin, importance aur layers dekho. Baaki cheezein barabar hon toh pehle IDs, phir classes, attributes aur pseudo-classes, phir element types aur pseudo-elements gino. Specificity aur scope bhi barabar ho toh baad wali declaration lagti hai.",
+      "Ek hi layer mein paragraph par `.notice` class aur `p` dono match hon toh class ki priority zyada hai, chahe `p` ka rule baad mein aaye."
+    ]
+  },
+  "units": {
+    "title": "Font sizes in em and rem",
+    "en": [
+      "For font size, `em` scales the inherited font size and `rem` scales the root font size. Nested em font sizes can compound. A CSS pixel is a fixed reference unit.",
+      "With a 16px root and 20px parent, a child set to 1.5em gets 30px. A child set to 1.5rem gets 24px."
+    ],
+    "hinglish": [
+      "Font size ke liye `em` parent se mili size par aur `rem` root font size par lagta hai. Nested elements mein em ka effect baar-baar multiply ho sakta hai. CSS pixel ek fixed reference unit hai.",
+      "Root 16px aur parent 20px ho toh child ka 1.5em matlab 30px. Wahi 1.5rem matlab 24px."
+    ]
+  },
+  "media": {
+    "title": "Responsive media queries",
+    "en": [
+      "A width media query applies styles when the viewport meets a condition. `min-width` includes that width and larger ones. `max-width` includes that width and smaller ones. Pick the breakpoint where the content needs a different layout.",
+      "Start with a single column. Add a second column for `(min-width: 48rem)`. Resize the window across that threshold to see when the rule applies."
+    ],
+    "hinglish": [
+      "Width wali media query viewport ki condition match hone par style lagati hai. `min-width` limit se badi ya barabar width par aur `max-width` chhoti ya barabar width par lagti hai. Breakpoint wahan chuno jahaan content ko naya layout chahiye.",
+      "Pehle ek column rakho. `(min-width: 48rem)` par doosra column jodo. Window chhoti aur badi karke dekho ki layout kab badalta hai."
+    ]
+  },
+  "image_fit": {
+    "title": "Object fit for images",
+    "en": [
+      "`object-fit: contain` shows the whole image inside the box, sometimes with empty space. `object-fit: cover` fills the box and can crop the image. Both preserve the original proportions.",
+      "A landscape photo inside a square frame can have space above and below with contain. Cover can trim the left and right edges."
+    ],
+    "hinglish": [
+      "`object-fit: contain` puri image dikhata hai aur thodi jagah khaali reh sakti hai. `object-fit: cover` box bhar deta hai aur image ke kinare kat sakte hain. Dono original ratio rakhte hain.",
+      "Square frame mein landscape photo ko contain se upar neeche gap mil sakta hai. Cover se left aur right side kat sakti hain."
+    ]
+  },
+  "semantics": {
+    "title": "Semantic HTML",
+    "en": [
+      "Semantic elements describe what a region does. Use `main` for the main content, `nav` for major navigation and `article` for a self-contained piece. Landmarks help screen reader users jump between regions.",
+      "A news page could have a header, navigation, one main region with several articles, and a footer. Use a div when a generic grouping is all you need."
+    ],
+    "hinglish": [
+      "Semantic elements page ke hisson ka kaam batate hain. Main content ke liye `main`, zaroori navigation ke liye `nav` aur apne aap mein poori story ke liye `article` use karo. Screen reader se landmarks ke beech jaana aasaan hota hai.",
+      "News page mein header, navigation, ek main region ke andar kai articles aur footer ho sakte hain. Sirf grouping ke liye div chalega."
+    ]
+  },
+  "alt": {
+    "title": "Alternative text for images",
+    "en": [
+      "Write `alt` to convey what the image contributes in context. A purely decorative image can have an empty alt value. For an image that is the only content of a link, describe the destination or action.",
+      "A chart might say “Sales doubled in June.” A decorative flourish next to that sentence can use `alt=\"\"`."
+    ],
+    "hinglish": [
+      "`alt` mein woh baat likho jo image page par samjhati hai. Sirf decoration ho toh alt khaali rakh sakte ho. Agar link mein sirf image hai toh destination ya action batao.",
+      "Chart ka text “June mein sales double hui” ho sakta hai. Usi sentence ke paas decorative image ke liye `alt=\"\"` rakh sakte ho."
+    ]
+  },
+  "label": {
+    "title": "Form labels and placeholders",
+    "en": [
+      "A visible label tells users what a field is for. Match its `for` value to the field's unique `id`, or wrap the field in its label. A placeholder can give a hint but disappears when typing.",
+      "For a field with `id=\"city\"`, use a label reading “City” with `for=\"city\"`. Clicking the label focuses the text field. A placeholder like “Pune” can suggest an example."
+    ],
+    "hinglish": [
+      "Visible label field ka matlab batata hai. Label ka `for` aur input ka unique `id` same rakho, ya field ko label ke andar rakho. Placeholder ek hint hai jo type karte hi hat jaata hai.",
+      "Input ka `id=\"city\"` ho toh “City” label ko `for=\"city\"` do. Label par click karoge toh text field focus hogi. “Pune” placeholder ka example hai."
+    ]
+  },
+  "button_link": {
+    "title": "Links and buttons",
+    "en": [
+      "Use a link with `href` to navigate to a destination. Use a button for an action on the current page. Native elements provide familiar keyboard behavior.",
+      "“Read the article” can be a link. “Show filters” can be a button. Inside a form, use `type=\"button\"` for an action that should leave the form unsubmitted."
+    ],
+    "hinglish": [
+      "Kisi destination par jaane ke liye `href` wala link rakho. Isi page par action karne ke liye button rakho. In elements mein keyboard support pehle se hota hai.",
+      "“Article padho” link ho sakta hai. “Filters dikhao” button ho sakta hai. Form ke andar submit se bachne ke liye aise button par `type=\"button\"` lagao."
+    ]
+  },
+  "viewport": {
+    "title": "Mobile viewport",
+    "en": [
+      "Some mobile browsers lay out a page on a wide virtual canvas and then shrink it. The viewport meta setting `width=device-width` uses the device width in CSS pixels. `initial-scale=1` requests the normal starting zoom.",
+      "On a phone with a 390 CSS pixel viewport, responsive breakpoints should see that narrow width. Keep zoom available for readers who need larger text."
+    ],
+    "hinglish": [
+      "Kuch mobile browsers page ko pehle bade virtual canvas par banate hain aur phir chhota dikhate hain. Viewport meta mein `width=device-width` device ki CSS pixel width use karta hai. `initial-scale=1` normal zoom se shuru karta hai.",
+      "Agar phone ki viewport width 390 CSS pixels hai toh responsive rules ko wahi chhoti width milegi. Readers ke liye zoom karne ki suvidha rehne do."
+    ]
+  },
+  "get_post": {
+    "title": "GET and POST forms",
+    "en": [
+      "For a typical HTML form, GET puts the fields in the URL query. POST sends fields in the request body. Use GET for retrieval that can be repeated and POST for submissions that may change stored data.",
+      "A search for “blue shoes” can produce `?q=blue+shoes`, which is bookmarkable. A “Save review” form typically sends a POST."
+    ],
+    "hinglish": [
+      "Aam HTML form mein GET fields ko URL ki query mein rakhta hai. POST fields ko request body mein bhejta hai. Dobara ki jaane wali search ke liye GET aur stored data badalne wali submission ke liye POST kaam aata hai.",
+      "“Blue shoes” ki search se `?q=blue+shoes` ban sakta hai jise bookmark kar sakte ho. “Review save karo” form aam taur par POST bhejta hai."
+    ]
+  },
+  "cache": {
+    "title": "Browser caching",
+    "en": [
+      "A browser can reuse a fresh cached response. `max-age` sets a freshness lifetime in seconds. To revalidate a stale copy with an ETag, the browser can send that tag in `If-None-Match`.",
+      "In a simulated GET, a matching tag can lead to 304 and reuse of the saved body. If the content changed, the server can return 200 with the replacement."
+    ],
+    "hinglish": [
+      "Browser fresh cached response dobara use kar sakta hai. `max-age` seconds mein freshness ki duration batata hai. Purani copy ko check karne ke liye browser uska ETag `If-None-Match` mein bhej sakta hai.",
+      "Simulated GET mein tag match ho toh 304 mil sakta hai aur saved body use hoti hai. Content badla ho toh server 200 ke saath nayi body bhej sakta hai."
+    ]
+  },
+  "url": {
+    "title": "URL path, query and fragment",
+    "en": [
+      "The path identifies the resource. The query follows the question mark. A fragment after the hash can point to a section of a page. A normal HTTP request includes the path and query and leaves the fragment to the browser.",
+      "In `/guide?lang=en#intro` the server receives `/guide?lang=en`. The browser can scroll to an element whose id is `intro`."
+    ],
+    "hinglish": [
+      "Path resource batata hai. Question mark ke baad query hoti hai. Hash ke baad fragment page ke kisi section par le ja sakta hai. Normal HTTP request mein path aur query jaate hain. Fragment browser sambhalta hai.",
+      "`/guide?lang=en#intro` mein server ko `/guide?lang=en` milta hai. Browser `intro` id wale element par scroll kar sakta hai."
+    ]
+  },
+  "json": {
+    "title": "JSON and JavaScript values",
+    "en": [
+      "JSON is a text format. An object uses named keys in braces. An array uses ordered items in square brackets. `JSON.parse` converts JSON text to a JavaScript value. `JSON.stringify` converts a compatible value to JSON text.",
+      "Parsing `{\"colors\":[\"blue\",\"green\"]}` gives an object with one key. The value of that key is an array of two strings."
+    ],
+    "hinglish": [
+      "JSON ek text format hai. Object mein braces ke andar named keys hoti hain. Array mein square brackets ke andar ordered items hote hain. `JSON.parse` text se JS value banata hai. `JSON.stringify` compatible value ko JSON text mein badalta hai.",
+      "`{\"colors\":[\"blue\",\"green\"]}` parse karne par ek key wala object milta hai. Us key ki value do strings ka array hai."
+    ]
+  },
+  "dom": {
+    "title": "The document object model",
+    "en": [
+      "The browser parses HTML into a tree of nodes called the DOM. Elements and text can be nodes. The original HTML is a starting point, and browser parsing or later updates can change the tree you see.",
+      "A page may start with an empty list. If JavaScript adds three items later, the live Elements panel shows them even though the original source has an empty list."
+    ],
+    "hinglish": [
+      "Browser HTML ko parse karke nodes ka tree banata hai jise DOM kehte hain. Elements aur text nodes ho sakte hain. Browser ki parsing aur baad ke updates se live tree original HTML se alag dikh sakta hai.",
+      "Page ki shuruaat mein list khaali ho sakti hai. Agar JavaScript baad mein teen items daale toh Elements panel mein wo dikhenge aur original source mein list khaali hi rahegi."
+    ]
+  },
+  "events": {
+    "title": "Event propagation",
+    "en": [
+      "A click travels through a capture phase toward its target and then bubbles back through ancestors. For a delegated listener, `target` identifies where the click started and `currentTarget` is the element running the listener.",
+      "One listener on a list can handle clicks on many child items. A click inside a child can also reach a handler on its parent during bubbling."
+    ],
+    "hinglish": [
+      "Click pehle capture phase mein target ki taraf jaata hai, phir bubbling mein ancestors ki taraf lautta hai. Delegated listener mein `target` click ki shuruaat aur `currentTarget` listener wala element batata hai.",
+      "List ka ek listener kai child items ke clicks sambhal sakta hai. Child par click hone se bubbling ke dauran parent ka handler bhi chal sakta hai."
+    ]
+  },
+  "script": {
+    "title": "Async and defer",
+    "en": [
+      "For classic external scripts, both attributes allow downloading while HTML parsing continues. An async script runs when ready and can interrupt parsing. Deferred scripts run in document order after parsing and before DOMContentLoaded.",
+      "Use defer when two scripts depend on their order. An independent script that can run whenever ready may use async."
+    ],
+    "hinglish": [
+      "Classic external scripts mein dono attributes ke saath HTML parsing aur download saath chal sakte hain. Async ready hote hi chal sakta hai aur parsing rok sakta hai. Defer scripts parsing ke baad document order mein DOMContentLoaded se pehle chalte hain.",
+      "Do scripts ko ek fixed order mein chalna ho toh defer try karo. Independent script ko ready hote hi chala sakte ho toh async use kar sakte ho."
+    ]
+  },
+  "variables": {
+    "title": "JavaScript variable bindings",
+    "en": [
+      "`let` and `const` are block scoped. A let binding can be reassigned. A const binding keeps the same value or object reference. Properties of a mutable object can still change. A var declaration inside a function belongs to the function scope.",
+      "A const array can grow when you append an item. Assigning a different array to that same const binding raises an error."
+    ],
+    "hinglish": [
+      "`let` aur `const` ka scope block tak hota hai. Let ko dobara assign kar sakte ho. Const wahi value ya object reference rakhta hai. Mutable object ki properties badal sakti hain. Function ke andar var ka scope function hota hai.",
+      "Const array mein item add kar sakte ho. Usi const ko doosra array assign karne par error aayega."
+    ]
+  },
+  "promise": {
+    "title": "Promises and await",
+    "en": [
+      "A promise starts pending and can fulfill with a value or reject with a reason. An async function returns a promise. Await pauses that function until the promise settles while other tasks can continue.",
+      "An async function waits for a list of books and then displays the titles. If the promise rejects, a surrounding try and catch can handle the error."
+    ],
+    "hinglish": [
+      "Promise pehle pending hota hai. Woh value ke saath fulfill ya kisi reason se reject ho sakta hai. Async function promise return karta hai. Await us function ko promise settle hone tak rokta hai aur doosra kaam chal sakta hai.",
+      "Ek async function books ki list ka wait karke titles dikhata hai. Promise reject ho toh await ke aas-paas try aur catch se error sambhaal sakte ho."
+    ]
+  }
+}

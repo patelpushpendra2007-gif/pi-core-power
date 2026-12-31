@@ -1,0 +1,172 @@
+{
+  "flex_grid": [
+    "Should I use CSS grid or flexbox for a product listing",
+    "Can flexbox handle a two dimensional layout like grid",
+    "Gallery me rows aur columns line up karne hain",
+    "Flexbox aur grid kis situation mein useful hai"
+  ],
+  "flex_axes": [
+    "How do I center flex children on both axes",
+    "Does align-items work along the main axis",
+    "Flexbox me vertical centering kaise hoga",
+    "justify content aur align items kis taraf lagte hai"
+  ],
+  "spacing": [
+    "Is padding inside or outside the border",
+    "How does a margin differ from inner spacing",
+    "Padding ya margin kaun sa background me dikhega",
+    "Button ke andar extra space kaise daalu"
+  ],
+  "box_sizing": [
+    "How to stop a div getting wider after adding padding",
+    "Does changing box sizing affect total width",
+    "Border-box se width pe kya asar padta hai",
+    "Mere CSS box ka size border se badh gaya"
+  ],
+  "visibility": [
+    "What is the effect on page layout of display none",
+    "Which CSS visibility option retains space",
+    "Element ko hide bhi karna hai aur jagah bhi rakhni hai",
+    "Visibility hidden se bagal ka box move hoga kya"
+  ],
+  "position": [
+    "Why does my sticky heading follow the screen on scroll",
+    "How does an absolutely positioned child pick a reference",
+    "Absolute positioning ka base kya hai",
+    "CSS mein fixed aur sticky kab alag behave karte hain"
+  ],
+  "specificity": [
+    "If two CSS rules match which takes priority",
+    "What beats a class selector in specificity",
+    "Kaunsi CSS declaration jeetegi",
+    "CSS style override hone ka kya reason ho sakta hai"
+  ],
+  "units": [
+    "How are em and rem units calculated for text",
+    "Does rem use the parent or root font",
+    "CSS me font ke liye em better ya rem",
+    "Nested text em lagane pe bada kyun hua"
+  ],
+  "media": [
+    "Explain max and min width in a media query",
+    "How can styles react to mobile screen sizes",
+    "Phone ke liye alag CSS rules kaise lagau",
+    "Breakpoints ka concept samjha do"
+  ],
+  "image_fit": [
+    "Why is the edge of my photo missing with cover",
+    "Preserve aspect ratio inside a fixed thumbnail",
+    "Object-fit me contain se kya hota hai",
+    "Meri card ki image stretch ho rahi hai"
+  ],
+  "semantics": [
+    "How do semantic elements describe page structure",
+    "Should a set of navigation links go in a nav tag",
+    "Semantic HTML ka simple example batao",
+    "Article aur main me kya difference hota hai"
+  ],
+  "alt": [
+    "How should a screen reader treat a decorative image",
+    "Do I need to give photos alternative text",
+    "Image ka alt kab blank rakhen",
+    "Agar photo nahi dikhe to uska meaning kaise samjhe"
+  ],
+  "label": [
+    "Can a placeholder replace a form label",
+    "What connects the text of a label to a field",
+    "Label pe click karke input active karna hai",
+    "Form ke label ka for attribute kya karta hai"
+  ],
+  "button_link": [
+    "Is an anchor suitable for going to a different page",
+    "Should I choose a button or link to open a modal",
+    "Button aur link ka use case batao",
+    "Navigation ke liye anchor better hai kya"
+  ],
+  "viewport": [
+    "What does setting device width in the viewport change",
+    "Why is a whole desktop site squeezed onto my phone",
+    "Viewport meta se mobile par kya hoga",
+    "Phone me website itni choti kyu dikh rahi hai"
+  ],
+  "get_post": [
+    "How do GET and POST send HTML input values",
+    "How can a search term become a URL parameter in a form",
+    "GET POST methods me data kaha jata hai",
+    "URL me form values kyu aa rahi hai"
+  ],
+  "cache": [
+    "Why can the browser reuse a stored response",
+    "How does max-age affect the browser cache",
+    "Cache se purana content kyu aata hai",
+    "Browser aur server ETag kyu compare karte hai"
+  ],
+  "url": [
+    "What part of the URL follows a hash sign",
+    "Does the server receive the page fragment",
+    "Web address me path aur query ka role kya hai",
+    "URL me hash se section pe jump kaise kare"
+  ],
+  "json": [
+    "When should I stringify an object before sending it",
+    "How can I recognize an object and array in JSON",
+    "JSON ko JS object me kaise badalte hai",
+    "JSON parse aur stringify ka example do"
+  ],
+  "dom": [
+    "Is a page's document tree always the same as its HTML source",
+    "How are the nodes of a DOM arranged",
+    "Browser HTML se DOM kaise banata hai",
+    "View source aur elements alag kyu lag rahe hain"
+  ],
+  "events": [
+    "What makes a click propagate from a child to its ancestor",
+    "Why would I pick event delegation for a list",
+    "Bubbling me parent ka listener kaise chal gaya",
+    "DOM me capture phase kya hota hai"
+  ],
+  "script": [
+    "Which loads first with async and defer on scripts",
+    "Can a script interrupt the HTML parser",
+    "Defer ka parsing se kya connection hai",
+    "Javascript me async script ka order fix hota hai kya"
+  ],
+  "variables": [
+    "Can the contents of a const array change",
+    "What scoping rules do let and var follow",
+    "JavaScript me const ko dobara assign kar sakte hain",
+    "Let aur const ka basic example do"
+  ],
+  "promise": [
+    "What happens when a promise is rejected",
+    "Why does await pause my async function",
+    "Promise pending ka kya matlab hua",
+    "Async function se value kaise milegi"
+  ],
+  "other": [
+    "How do I animate a gradient",
+    "Tell me about WebSockets",
+    "How can I publish a website",
+    "What is the difference between TCP and UDP",
+    "Can you write a poem",
+    "Which editor should I install",
+    "Why do browsers have tabs",
+    "Explain Python list comprehensions",
+    "What is a database index",
+    "Design a game",
+    "Can I add a video to my page",
+    "How do I choose a hosting plan",
+    "HTML ka full form kya hai",
+    "CSS seekhna hai",
+    "Mera laptop hang hai",
+    "SVG icon banana hai",
+    "React me state ka matlab",
+    "Site ka naam suggest karo",
+    "Typing speed kaise badhau",
+    "Network slow chal raha hai",
+    "Kal ka schedule banao",
+    "Keyboard shortcut kaise yaad kare",
+    "Photo banana sikhao",
+    "Pehle kya padhna chahiye"
+  ]
+}

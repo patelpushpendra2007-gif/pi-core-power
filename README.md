@@ -22,12 +22,20 @@ practice set in Hinglish or English.
 
 #### Ask your own question
 
-Select **Apna question** or **My question**, enter one question with sample values and choose
+Select **Apna question** or **My question**, enter one concept question or calculation and choose
 **Solve & Show**. Use the examples menu for ideas or type directly in chat.
 
+- `/web-basics ask Flexbox aur Grid mein farak kya hai?`
+- `/web-basics ask Why should an image have alt text?`
 - `/web-basics ask 1180px grid mein 4 equal columns aur 20px gap hai. Har column kitna wide hai?`
 - `/web-basics ask How many UTF-8 bytes are in "Pi 😊"?`
 - `/web-basics ask Count the top-level keys in this JSON object {"name":"Pi","menu":[1,2]}`
+
+For concept questions, **PCP Web Tutor v1** runs on the app server. A trained classifier selects
+a written explanation and example from 24 topics in English and Hinglish. Look for its model
+name under the reply. It can miss a topic or choose a related one. Try naming the specific
+concept if that happens. The model uses no chat history, API key or external inference service.
+See the [training data, measured results and rebuild instructions](training/web_tutor/README.md).
 
 Supported calculations include CSS box and grid widths, percentages, vw, rem, em, proportional
 image sizing, RGB and hex colors, HTTP status and conditional GET simulations, JSON counts,
@@ -35,7 +43,7 @@ UTF-8 bytes, JavaScript string length and GET form encoding for a field named `q
 Use up to 500 characters per question and 120 for quoted text or a JSON value. Use sample
 data only. Leave out personal information, credentials, links, attachments and scripts.
 
-Web Studio compares a fixed server-side Python calculation with a separate check in your
+For calculations, Web Studio compares a fixed server-side Python result with a separate check in your
 open browser. You see the inputs, result and explanation or a warning if the checks disagree.
 For the grid above, three gaps take up 60px, leaving 1120px for four 280px columns.
 If a layout question needs help with wording, the configured chat model may receive the
