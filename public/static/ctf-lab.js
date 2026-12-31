@@ -174,6 +174,60 @@
       cmds: ["docker run --rm --read-only --pids-limit=64 --memory=128m chal"],
       prompt: "/ppp-ctf-organizer Help me design, isolate, and playtest a fair CTF challenge for: ",
     },
+    {
+      cat: "CTF Wiki · Android / APK",
+      desc: "AndroidManifest, exported components, DEX/Smali/jadx, JNI native .so libs, and mobile hardening (ctf-wiki/android).",
+      cmds: ["apktool d app.apk && jadx -d out app.apk", "unzip -l app.apk | head -n 40"],
+      prompt: "/ctf-wiki-android Analyze this Android APK / Smali / Manifest snippet safely and list hardening fixes: ",
+    },
+    {
+      cat: "CTF Wiki · Blockchain & Solidity",
+      desc: "EVM storage slots, reentrancy, tx.origin, delegatecall/proxy bugs, arithmetic, weak randomness, and EIP-712 (ctf-wiki/blockchain).",
+      cmds: ["forge test  # run local Foundry audit checks"],
+      prompt: "/ctf-wiki-blockchain Audit this Solidity smart contract for bug classes and write the safe patched version: ",
+    },
+    {
+      cat: "CTF Wiki · AI / ML Security",
+      desc: "Adversarial examples, data poisoning, model inversion, prompt injection, RAG boundaries, and safe ML triage (ctf-wiki/ai).",
+      cmds: ["python3 -c \"import safetensors  # prefer safetensors over pickle\""],
+      prompt: "/ctf-wiki-ai-security Review this AI/LLM workflow for security risks and recommend defense-in-depth controls: ",
+    },
+    {
+      cat: "CTF Wiki · ICS / SCADA / OT",
+      desc: "Purdue model segmentation, Modbus/TCP, S7comm, DNP3, BACnet, OPC UA offline PCAP analysis (ctf-wiki/ics).",
+      cmds: ["tshark -r ot.pcap -Y 'modbus || s7comm || dnp3' | head -n 40"],
+      prompt: "/ctf-wiki-ics-scada Inspect this offline ICS/SCADA packet summary and explain the OT protocol and hardening: ",
+    },
+    {
+      cat: "CTF Wiki · Assembly & ELF/PE",
+      desc: "x86-64/ARM/MIPS/RISC-V calling conventions, ELF PLT/GOT/relocations, PE IAT/TLS callbacks (ctf-wiki/assembly+executable).",
+      cmds: ["readelf -h -l -S target", "objdump -d -M intel target | head -n 60"],
+      prompt: "/ctf-wiki-asm-executable Annotate this assembly snippet / ELF or PE header and identify key functions & mitigations: ",
+    },
+    {
+      cat: "CTF Wiki · Crypto Decision Tree",
+      desc: "Classical, LFSR/RC4/CTR nonce reuse, AES ECB/CBC, RSA/DH/ECC, hash length extension, ECDSA nonces (ctf-wiki/crypto).",
+      cmds: ["python3 -c \"from hashlib import sha256; print(sha256(b'test').hexdigest())\""],
+      prompt: "/ctf-wiki-crypto-fundamentals Classify this cipher/crypto problem using the decision tree and verify a safe solution: ",
+    },
+    {
+      cat: "CTF Wiki · Reverse Patterns",
+      desc: "Crypto constants (AES S-box, TEA 0x9E3779B9, CRC32, MD5/SHA), .pyc/Go/.NET/WASM runtimes, mazes, obfuscation (ctf-wiki/reverse).",
+      cmds: ["strings -n 6 chal | grep -iE 'upx|pyinstaller|wasm|flag'"],
+      prompt: "/ctf-wiki-reverse-patterns Identify runtime, constants, or obfuscation pattern in this reversing snippet: ",
+    },
+    {
+      cat: "CTF Wiki · Misc & Forensics",
+      desc: "PNG IHDR CRC height/width, ZIP CRC32/pseudo-encryption, audio spectrogram/DTMF/SSTV, Volatility, PCAP (ctf-wiki/misc).",
+      cmds: ["pngcheck -v image.png", "tshark -r capture.pcap -q -z io,phs"],
+      prompt: "/ctf-wiki-misc-forensics Walk me through the exact forensics pipeline for this CTF artifact: ",
+    },
+    {
+      cat: "CTF Wiki · Web & Runtime Map",
+      desc: "SQLi/XSS/CSRF/SSRF, PHP type juggling/wrappers, plus Windows/macOS/browser/sandbox/IoT boundaries (ctf-wiki/web+pwn).",
+      cmds: ["binwalk firmware.bin  # read-only firmware triage"],
+      prompt: "/ctf-wiki-web-pwn-overview Review this web/PHP/runtime security question and provide defensive fixes: ",
+    },
   ];
 
   let dialog = null;

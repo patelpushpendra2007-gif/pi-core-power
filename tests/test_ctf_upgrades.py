@@ -168,3 +168,26 @@ def test_ppp_pwning_ctf_skills_load_and_route(orchestrator) -> None:
         assert skill.category == "CTF"
         selected = orchestrator.skills.select(prompt)
         assert any(s.name == name for s in selected), f"{name} did not match: {prompt}"
+
+
+def test_ctf_wiki_skills_load_and_route(orchestrator) -> None:
+    expected = {
+        "ctf-wiki-android": "Analyze this androidmanifest apk smali using jadx",
+        "ctf-wiki-blockchain": "Audit this solidity smart contract for reentrancy and delegatecall",
+        "ctf-wiki-ai-security": "Explain adversarial example and prompt injection defense in ai security",
+        "ctf-wiki-ics-scada": "Analyze modbus and s7comm traffic in this ics scada pcap",
+        "ctf-wiki-asm-executable": "Compare arm64 and risc-v calling convention and elf header plt got",
+        "ctf-wiki-crypto-fundamentals": "Check ctr nonce reuse and ecb cbc padding oracle in this block cipher",
+        "ctf-wiki-reverse-patterns": "I found tea xtea and aes sbox constants inside this dotnet reverse binary",
+        "ctf-wiki-misc-forensics": "Check png ihdr zip crc32 and audio spectrogram with volatility",
+        "ctf-wiki-web-pwn-overview": "Explain php type juggling csrf ssrf and iot firmware hardening",
+    }
+    for name, prompt in expected.items():
+        skill = orchestrator.skills.get(name)
+        assert skill is not None, f"Missing skill {name}"
+        assert skill.category == "CTF"
+        selected = orchestrator.skills.select(prompt)
+        assert any(s.name == name for s in selected), f"{name} did not match: {prompt}"
+
+    assert orchestrator.skills.select("Hello") == []
+    assert orchestrator.skills.select("Resume the last task") == []
