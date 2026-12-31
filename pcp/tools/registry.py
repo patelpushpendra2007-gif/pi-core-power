@@ -18,7 +18,16 @@ from pcp.core.access import tool_allowed
 from pcp.core.types import ToolCallTrace
 from pcp.tools.api_connector import APIConnectorTool
 from pcp.tools.base import BaseTool, ToolResult
-from pcp.tools.ctf_tools import CTFDecodeTool, CTFRSATool, FileTriageTool, HashIdentifyTool
+from pcp.tools.ctf_tools import (
+    CTFCipherTool,
+    CTFDecodeTool,
+    CTFPatternScanTool,
+    CTFRSATool,
+    CTFWebAnalyzeTool,
+    FileTriageTool,
+    HashIdentifyTool,
+    JWTInspectTool,
+)
 from pcp.tools.web_tools import WebReadTool, WebSearchTool
 
 _EXTERNAL_TOOL_TIMEOUT_SECONDS = 3.0
@@ -211,6 +220,10 @@ def build_default_registry(
         WorkspacePatchFileTool(workspace_service),
         WorkspaceTerminalTool(terminal_executor),
         CTFDecodeTool(),
+        CTFCipherTool(),
+        JWTInspectTool(),
+        CTFPatternScanTool(),
+        CTFWebAnalyzeTool(),
         CTFRSATool(),
         HashIdentifyTool(),
         FileTriageTool(workspace_service),

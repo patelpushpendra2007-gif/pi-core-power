@@ -34,7 +34,7 @@ _MAX_TEMPORARY_RETRIES = 1
 # A busy model can take 20 s to say so. Only a quick refusal is worth asking again.
 _QUICK_FAILURE_SECONDS = 5.0
 # How long a model that was busy or too slow is tried last instead of first.
-_BUSY_SECONDS = 120.0
+_BUSY_SECONDS = 300.0
 _ResponseT = TypeVar("_ResponseT")
 
 

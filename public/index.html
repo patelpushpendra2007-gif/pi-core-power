@@ -7,6 +7,7 @@
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="/static/styles.css" />
   <link rel="stylesheet" href="/static/web-practice.css" />
+  <link rel="stylesheet" href="/static/ctf-lab.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
 </head>
 <body>
@@ -44,7 +45,7 @@
       <section class="control-group">
         <label for="langSelect">Language (28 Supported)</label>
         <select id="langSelect">
-          <option value="">Auto-Detect (Hindi / Hinglish / English + 25)</option>
+          <option value="">Auto-Detect (28 Languages)</option>
         </select>
         <label for="responseModeSelect">Response Mode</label>
         <select id="responseModeSelect">
@@ -88,6 +89,7 @@
       </section>
 
       <section class="sidebar-actions">
+        <button id="sidebarCtfLabBtn" class="btn-secondary">⚡ CTF Workbench</button>
         <button id="openMemoryBtn" class="btn-ghost" data-owner>Memory Vault (ChromaDB)</button>
         <button id="openToolsBtn" class="btn-ghost">Plugin Tools (<span id="toolsCount">0</span>)</button>
         <button id="openSkillsBtn" class="btn-ghost">Skills</button>
@@ -104,6 +106,7 @@
     <main class="workspace">
       <header class="topbar">
         <div class="topbar-info">
+          <button id="sidebarToggleBtn" class="icon-btn mobile-menu-btn" type="button" aria-label="Toggle settings sidebar" aria-expanded="false">☰</button>
           <span class="core-status-orb" aria-hidden="true">
             <span class="status-orb-ring"></span>
             <span class="status-orb-sphere"></span>
@@ -134,6 +137,7 @@
           </div>
         </div>
         <div class="quick-chips">
+          <button type="button" class="chip ctf-chip-accent" id="openCtfLabBtn" aria-haspopup="dialog">⚡ CTF Lab</button>
           <button class="chip" data-prompt="Solve 3*x**2 - 12 = 0">Math Solver</button>
           <button type="button" class="chip" id="openPractice" aria-haspopup="dialog">Web Practice</button>
           <button class="chip" data-prompt="Aaj Pune ka weather aur temperature kaisa hai?">Hinglish Weather</button>
@@ -192,6 +196,7 @@
           <input type="checkbox" id="extendedThinkingToggle" />
           <span>Extended Thinking</span>
         </label>
+        <button id="stopBtn" class="btn-secondary hidden" type="button" title="Stop generating">Stop</button>
         <button id="sendBtn" class="btn-primary">Send</button>
       </footer>
     </main>
@@ -254,7 +259,7 @@
         <pre class="artifact-code"><code id="artifactCode"></code></pre>
         <div id="artifactVersionDiff"></div>
         <h3>Live Preview (sandboxed)</h3>
-        <iframe id="artifactPreview" title="Sandboxed generated-code preview" sandbox="allow-scripts"></iframe>
+        <iframe id="artifactPreview" title="Sandboxed generated-code preview" sandbox="allow-scripts" srcdoc="<!doctype html><html><body style='margin:0;height:100vh;display:grid;place-items:center;background:#070d18;color:#7f93b5;font:12px/1.4 system-ui,sans-serif;'>Sandboxed preview ready</body></html>"></iframe>
         <h3>Diffs</h3>
         <div id="artifactDiffs"></div>
         <h3>Tool Execution Logs</h3>
@@ -367,6 +372,7 @@
   <script src="/static/web-practice-checks.js"></script>
   <script src="/static/custom-practice.js"></script>
   <script src="/static/tutor-learning.js"></script>
+  <script src="/static/ctf-lab.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/web-practice.js"></script>
 </body>

@@ -35,7 +35,7 @@ providers:
     temperature: 0.3
     max_output_tokens: 32768
     timeout_seconds: 180
-    fallback_after_seconds: 40  # a slower model is dropped for the next one
+    fallback_after_seconds: 12  # drop a slow/overloaded model quickly for the next one
 
   claude:
     enabled: true

@@ -24,6 +24,9 @@ const state = {
   coreDragY: 0,
   streaming: false,
   reasoning: false,
+  activeController: null,
+  sessionEpoch: 0,
+  welcomeNode: null,
   voicePlaying: false,
   liveVoiceMode: false,
   liveVoiceRecognition: null,
@@ -1398,8 +1401,31 @@ function bindEvents() {
   el("micBtn").addEventListener("click", startVoiceInput);
   el("openMemoryBtn").addEventListener("click", openMemoryModal);
   el("openToolsBtn").addEventListener("click", openToolsModal);
-  el("toggleArtifactsBtn").addEventListener("click", () => setArtifactsOpen(true));
+  el("sidebarCtfLabBtn")?.addEventListener("click", () => window.pcpCtfLab?.open());
+  el("sidebarToggleBtn")?.addEventListener("click", () => {
+    const shell = document.querySelector(".app-shell");
+    const open = shell?.classList.toggle("sidebar-open");
+    el("sidebarToggleBtn")?.setAttribute("aria-expanded", String(Boolean(open)));
+  });
+  document.querySelector(".workspace")?.addEventListener("click", (e) => {
+    if (e.target.closest("#sidebarToggleBtn")) return;
+    const shell = document.querySelector(".app-shell");
+    if (shell?.classList.contains("sidebar-open")) {
+      shell.classList.remove("sidebar-open");
+      el("sidebarToggleBtn")?.setAttribute("aria-expanded", "false");
+    }
+  });
+  el("toggleArtifactsBtn").addEventListener("click", () => {
+    const isHidden = el("artifactsDrawer").classList.contains("hidden");
+    setArtifactsOpen(isHidden);
+  });
   el("closeArtifactsBtn").addEventListener("click", () => setArtifactsOpen(false));
+  el("stopBtn")?.addEventListener("click", () => {
+    if (state.activeController) {
+      state.activeController.abort();
+      notify("Stopped current response.");
+    }
+  });
   el("refreshWorkspaceBtn").addEventListener("click", loadWorkspaceFiles);
   el("workspaceSearchBtn").addEventListener("click", searchWorkspace);
   el("saveWorkspaceFileBtn").addEventListener("click", saveWorkspaceFile);
@@ -1410,10 +1436,34 @@ function bindEvents() {
   el("downloadArtifactBtn").addEventListener("click", downloadArtifact);
   el("closeModalBtn").addEventListener("click", () => el("modalBackdrop").classList.add("hidden"));
   el("newChatBtn").addEventListener("click", () => {
+    if (!state.welcomeNode) {
+      state.welcomeNode = document.querySelector("#chatFeed .welcome-card");
+    }
+    if (state.activeController) {
+      state.activeController.abort();
+      state.activeController = null;
+    }
+    state.sessionEpoch += 1;
+    state.streaming = false;
+    state.reasoning = false;
+    state.tasks = [];
+    renderArtifactTasks([]);
+    setStreamingControls(false);
     state.sessionId = "web-" + Math.random().toString(36).slice(2, 8);
     el("sessionLabel").textContent = `Session: ${state.sessionId}`;
-    el("chatFeed").innerHTML = "";
+    const feed = el("chatFeed");
+    feed.innerHTML = "";
+    if (state.welcomeNode) feed.appendChild(state.welcomeNode);
+    updateCoreState();
+    notify("Started a fresh session.");
   });
+}
+
+function setStreamingControls(active) {
+  const stopBtn = el("stopBtn");
+  const sendBtn = el("sendBtn");
+  if (stopBtn) stopBtn.classList.toggle("hidden", !active);
+  if (sendBtn) sendBtn.disabled = active;
 }
 
 function renderAttachments() {
@@ -1443,7 +1493,11 @@ async function sendMessage() {
   const input = el("promptInput");
   const text = input.value.trim();
   if (!text && !state.attachments.length) return;
+  if (state.streaming && state.activeController) state.activeController.abort();
 
+  if (!state.welcomeNode) {
+    state.welcomeNode = document.querySelector("#chatFeed .welcome-card");
+  }
   if (state.liveVoiceMode) {
     state.awaitingVoiceRequest = true;
     stopLiveRecognition();
@@ -1451,6 +1505,9 @@ async function sendMessage() {
   appendUserBubble(text || "[Attachment]");
   input.value = "";
 
+  const myEpoch = state.sessionEpoch;
+  const controller = new AbortController();
+  state.activeController = controller;
   const pending = appendAssistantPending(state.mode);
   state.tasks = [];
   renderArtifactTasks(state.tasks);
@@ -1471,6 +1528,7 @@ async function sendMessage() {
   state.streaming = true;
   state.awaitingVoiceRequest = false;
   state.reasoning = payload.extended_thinking || payload.multi_agent;
+  setStreamingControls(true);
   if (state.liveVoiceMode) updateVoiceCaption("Processing your request…");
   updateCoreState();
 
@@ -1489,10 +1547,12 @@ async function sendMessage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      signal: controller.signal,
     });
     let completed = null;
     let failed = false;
     await consumeSSE(res, (event) => {
+      if (myEpoch !== state.sessionEpoch) return;
       if (event.event === "status") {
         pending.bubble.textContent = `${modeLabels[state.mode]} · ${event.stage}`;
       } else if (event.event === "plan") {
@@ -1536,6 +1596,7 @@ async function sendMessage() {
         pending.bubble.textContent = `Request error: ${event.message}`;
       }
     });
+    if (myEpoch !== state.sessionEpoch) return;
     if (completed) {
       pending.row.remove();
       appendAssistantResponse(completed, text);
@@ -1551,13 +1612,23 @@ async function sendMessage() {
       pending.bubble.textContent = "The response stream ended before completion.";
     }
   } catch (err) {
-    pending.bubble.textContent = "Request error: " + err.message;
+    if (err.name === "AbortError") {
+      if (myEpoch === state.sessionEpoch) {
+        pending.bubble.textContent = pending.buffer ? `${pending.buffer}\n\n[Stopped by user]` : "Response cancelled.";
+      }
+      return;
+    }
+    if (myEpoch === state.sessionEpoch) pending.bubble.textContent = "Request error: " + err.message;
   } finally {
-    state.streaming = false;
-    state.reasoning = false;
-    updateCoreState();
-    if (state.liveVoiceMode && !state.voicePlaying) {
-      window.setTimeout(resumeLiveListening, 350);
+    if (state.activeController === controller) state.activeController = null;
+    if (myEpoch === state.sessionEpoch) {
+      state.streaming = false;
+      state.reasoning = false;
+      setStreamingControls(false);
+      updateCoreState();
+      if (state.liveVoiceMode && !state.voicePlaying) {
+        window.setTimeout(resumeLiveListening, 350);
+      }
     }
   }
 }
@@ -2457,8 +2528,20 @@ function appendAssistantResponse(resp, message = "") {
       <span class="tag-pill">TTFT: ${resp.ttft_ms ?? resp.latency_ms} ms</span>
       <span class="tag-pill">Total: ${resp.latency_ms} ms</span>
       <button id="${speakBtnId}" class="chip" title="Read aloud via Neural TTS">🔊 Listen</button>
+      <button type="button" class="chip js-copy-answer" title="Copy answer as Markdown">📋 Copy</button>
     </div>
   `;
+
+  const detectedFlags = window.pcpCtfLab?.extractFlags ? window.pcpCtfLab.extractFlags(resp.answer || "") : [];
+  const flagBarHtml = detectedFlags.length
+    ? `<div class="flag-detected-bar">
+        <div class="ctf-row">${detectedFlags.map((f) => `<span>🚩 <code>${escapeHtml(f)}</code></span>`).join(" ")}</div>
+        <div class="ctf-row">
+          <button type="button" class="chip js-copy-flag" data-flag="${escapeHtml(detectedFlags[0])}">Copy Flag</button>
+          <button type="button" class="chip js-save-flag" data-flag="${escapeHtml(detectedFlags[0])}">Save to Tracker</button>
+        </div>
+      </div>`
+    : "";
 
   let detailsHtml = "";
   if (citations.length) {
@@ -2469,13 +2552,14 @@ function appendAssistantResponse(resp, message = "") {
       .join("")}</ul></details>`;
   }
   if (resp.agent_steps?.length) {
-    detailsHtml += `<details class="trace-details"><summary>Multi-Agent Collaboration (${resp.agent_steps.length} steps)</summary>${resp.agent_steps
-      .map((a) => `<div><strong>${escapeHtml(a.agent_name)}</strong> (${a.duration_ms}ms): ${escapeHtml(a.action)}<pre>${escapeHtml(a.output)}</pre></div>`)
+    const stepLabel = resp.agent_steps.length === 1 ? "step" : "steps";
+    detailsHtml += `<details class="trace-details"><summary>Multi-Agent Collaboration (${resp.agent_steps.length} ${stepLabel})</summary>${resp.agent_steps
+      .map((a) => `<div class="trace-card"><strong>${escapeHtml(a.agent_name)}</strong> <span class="tag-pill">${a.duration_ms} ms</span><div>${escapeHtml(a.action)}</div><pre>${escapeHtml(a.output)}</pre></div>`)
       .join("")}</details>`;
   }
   if (resp.tool_traces?.length) {
     detailsHtml += `<details class="trace-details"><summary>Tool Calls (${resp.tool_traces.length})</summary>${resp.tool_traces
-      .map((t) => `<div><strong>${escapeHtml(t.tool_name)}</strong> [${t.success ? "OK" : "ERR"} · ${t.duration_ms}ms]: ${escapeHtml(t.output_preview || t.error)}</div>`)
+      .map((t) => `<div class="trace-card"><div class="ctf-row"><strong>${escapeHtml(t.tool_name)}</strong> <span class="conf-badge ${t.success ? "conf-high" : "conf-low"}">${t.success ? "OK" : "ERR"} · ${t.duration_ms}ms</span></div><pre>${escapeHtml(t.output_preview || t.error)}</pre></div>`)
       .join("")}</details>`;
   }
   if (resp.artifacts?.length) {
@@ -2486,7 +2570,7 @@ function appendAssistantResponse(resp, message = "") {
   const thoughtHtml = resp.internal_thinking
     ? `<details class="thought-process"><summary>Thought Process · ${Number(resp.thinking_seconds || 0).toFixed(1)}s</summary><pre>${escapeHtml(resp.internal_thinking)}</pre></details>`
     : "";
-  row.innerHTML = `${thoughtHtml}<div class="msg-bubble markdown-body">${renderMarkdown(resp.answer)}</div>${metaHtml}${detailsHtml}`;
+  row.innerHTML = `${thoughtHtml}<div class="msg-bubble markdown-body">${renderMarkdown(resp.answer)}</div>${flagBarHtml}${metaHtml}${detailsHtml}`;
   if (resp.tutor_feedback) window.tutorLearning?.attach(row, message, resp);
   el("chatFeed").appendChild(row);
   const messageElement = row.querySelector(".markdown-body");
@@ -2507,6 +2591,20 @@ function appendAssistantResponse(resp, message = "") {
 
   el(speakBtnId).addEventListener("click", () => {
     void speakText(resp.answer.slice(0, 1200), resp.language?.code || "en");
+  });
+  row.querySelector(".js-copy-answer")?.addEventListener("click", () => {
+    void window.pcpCtfLab?.copyText(resp.answer || "", "Answer copied!");
+  });
+  row.querySelector(".js-copy-flag")?.addEventListener("click", (e) => {
+    void window.pcpCtfLab?.copyText(e.currentTarget.dataset.flag, "Flag copied!");
+  });
+  row.querySelector(".js-save-flag")?.addEventListener("click", (e) => {
+    window.pcpCtfLab?.saveFlag({
+      title: (message || "Chat CTF Challenge").slice(0, 50),
+      category: "Misc",
+      flag: e.currentTarget.dataset.flag,
+      notes: "Captured from Pi Core Power AI chat.",
+    });
   });
 }
 
@@ -2732,7 +2830,9 @@ async function toggleLiveVoiceMode() {
   }
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) {
-    updateVoiceCaption("Live Voice requires browser speech recognition. Try Chrome or Edge.");
+    const msg = "Live Voice needs browser Speech Recognition (Chrome/Edge with mic enabled).";
+    updateVoiceCaption(msg);
+    notify(msg);
     return;
   }
   state.liveVoiceMode = true;
@@ -2741,7 +2841,9 @@ async function toggleLiveVoiceMode() {
   const microphoneReady = await startMicrophoneMonitor();
   if (!state.liveVoiceMode) return;
   if (!microphoneReady) {
-    await stopLiveVoiceMode("Live Voice HUD is off. Microphone access is required.");
+    const msg = "Live Voice is off — microphone permission is required.";
+    await stopLiveVoiceMode(msg);
+    notify(msg);
     return;
   }
   startLiveRecognition();
@@ -2889,18 +2991,24 @@ function startVoiceInput() {
   }
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) {
-    alert("Browser speech recognition unavailable here. You can upload an audio clip via 📎 instead.");
+    notify("Voice input is unavailable in this browser. Try Chrome or Edge.");
     return;
   }
   const recognition = new SpeechRecognition();
   recognition.lang = speechLanguage(el("langSelect").value);
   el("micBtn").classList.add("recording");
+  notify("Listening… speak into your microphone.");
   void startMicrophoneMonitor();
   recognition.onresult = (event) => {
     el("promptInput").value = event.results[0][0].transcript;
     el("micBtn").classList.remove("recording");
   };
-  recognition.onerror = () => el("micBtn").classList.remove("recording");
+  recognition.onerror = (event) => {
+    el("micBtn").classList.remove("recording");
+    if (event.error && event.error !== "aborted") {
+      notify(`Voice input error: ${event.error}`);
+    }
+  };
   recognition.onend = () => {
     el("micBtn").classList.remove("recording");
     if (!state.liveVoiceMode) void stopMicrophoneMonitor();
@@ -2910,7 +3018,9 @@ function startVoiceInput() {
   } catch (error) {
     el("micBtn").classList.remove("recording");
     void stopMicrophoneMonitor();
-    updateVoiceCaption(`Could not start voice input: ${error.name || "unknown error"}.`);
+    const msg = `Could not start voice input: ${error.name || "unknown error"}.`;
+    updateVoiceCaption(msg);
+    notify(msg);
   }
 }
 
