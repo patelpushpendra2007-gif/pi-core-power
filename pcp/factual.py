@@ -30,7 +30,7 @@ EXCLUDE = re.compile(
     r"\d{5}|(?<!\w)\+?\d[\d .()-]{7,}\d|\w{30,}|\.(?:com|net|org|dev|io|in|app|ai)\b|"
     r"मेरा|मेरी|व्यक्तिगत|पासवर्ड|फोन"
 )
-PLAIN = re.compile(r"""^[\w\s'’‘“”".,;:()°+%!?&^→←⇌×±–—•\-À-ž\u0900-\u097f]+$""")
+PLAIN = re.compile(r"""^[\w\s'’‘“”".,;:()°+%!?&^*|→←⇌×±–—•…·−÷≈≤≥∕\-À-ž\u0900-\u097f]+$""")
 QUESTION = re.compile(r"(?i)^(?:what (?:is|are|was)|what's|which is|who (?:is|was)|tell me(?: the)?|"
                       r"where is|when (?:was|is)|how|why|explain|describe|kya hai|batao)\b")
 DETAIL = re.compile(r"(?i)^(?:explain|describe|why|how (?:do|does|is|are))\b|"
@@ -78,12 +78,15 @@ def _formula(match):
 def passage(text):
     """Preserve paragraphs and punctuation. Only remove simple presentation markup."""
     text = unicodedata.normalize("NFKC", text).replace("\r\n", "\n").replace("\r", "\n").strip()
-    text = re.sub(r"(?m)^#{1,6} +", "", text)
-    text = re.sub(r"(?m)^\* +", "- ", text)
+    text = re.sub(r"(?m)^[ \t]*#{1,6} +", "", text)
+    text = re.sub(r"(?m)^([ \t]*)\* +", r"\1- ", text)
+    text = re.sub(r"\\\(([^\\\n]+)\\\)|\\\[([^\\\n]+)\\\]", r"$\1\2$", text)
+    text = re.sub(r"(?<=\w)/(?=\w)", "∕", text)
     text = re.sub(r"\${1,2}([^$\n]+)\${1,2}", _formula, text)
     # Only unwrap a single formula line. Leave code and other fenced blocks excluded.
     text = re.sub(r"\x60{3}\n([\w .()+^+\-]*[→⇌][\w .()^+\-]*)\n\x60{3}", r"\1", text)
-    return text.replace("**", "").replace("__", "")
+    text = text.replace("**", "").replace("__", "")
+    return re.sub(r"(?<!\w)\*(?=\S)([^*\n]+?)(?<!\s)\*(?!\w)", r"\1", text)
 
 
 def terms(text):
@@ -102,8 +105,11 @@ def excluded(field):
     # Preserve the original text for storage, and still scan the entire passage.
     if fact_model.detailed(field):
         field = re.sub(r"\b(?:Photosystem|Phase|Stage|Part|Type|Class|Category) I\b", " ", field)
+        field = re.sub(r"(?i)\b([a-z]+(?:s|tion|ment)) account for\b", r"\1 represent", field)
         field = re.sub(r"(?i)\bkey (?=concepts?|terms?|stages?|points?|steps?|takeaways?|"
-                       r"features?|differences?|processes|trade-offs|components?|roles?|factors?|aspects?)\b", " ", field)
+                       r"features?|differences?|processes|trade-offs|components?|roles?|factors?|aspects?|"
+                       r"mechanisms?|drivers?|principles?|elements?|functions?|phases?|reservoirs?|"
+                       r"insights?|details?|facts?|ideas?|characteristics?|implications?|parts?)\b", " ", field)
         field = re.sub(r"(?i)\b(?:their|(?<!do )not)\b", " ", field)
     return bool(EXCLUDE.search(field))
 

@@ -227,6 +227,19 @@ def test_scientific_prose_preserves_formulas_and_rejects_code_or_private_data():
         assert not factual.eligible(note + tail)
 
 
+def test_nested_markdown_in_educational_answer():
+    formatted = ("### Key drivers\n    * **Sunlight** warms lakes and rivers.\n"
+                 "    * Water vapour rises through the *atmosphere* and forms clouds.\n"
+                 "Rain/snow returns water to the ground. The plants use their roots to absorb water. "
+                 "Oceans account for most surface water.")
+    text = factual.passage(formatted)
+    assert factual.valid(text) and "    - Sunlight" in text and "the atmosphere" in text
+    assert "Rain∕snow" in text and factual.passage(text) == text
+    assert not factual.eligible(formatted + "\nhttps://example.com/link")
+    assert not factual.eligible(formatted + "\nThe api key is abc")
+    assert not factual.eligible(formatted + "\nThe bank account for the deposit is personal.")
+
+
 def test_correction_can_expand_one_short_fact_without_losing_its_neighbour():
     small = factual.fact("Photosynthesis", "Sugar production", "user")
     neighbour = factual.fact("Capital of Navora", "Lumen Bay", "user")
