@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import anthropic
 
-from pcp.brain.base import LLMProvider, LLMResponse, extract_thinking_and_answer
+from pcp.brain.base import LLMProvider, LLMResponse, extract_thinking_and_answer, reasoning_effort
 from pcp.config.loader import ProviderConfig
 
 
@@ -95,7 +95,7 @@ class ClaudeProvider(LLMProvider):
             kwargs["system"] = system_prompt
         # Current Claude models choose their own thinking depth and reject temperature. Effort is the control.
         kwargs["thinking"] = {"type": "adaptive"}
-        kwargs["output_config"] = {"effort": "high" if extended_thinking else "medium"}
+        kwargs["output_config"] = {"effort": reasoning_effort(extended_thinking) or "medium"}
         api = client.messages
         if target_model.startswith(("claude-opus-5", "claude-fable-5", "claude-sonnet-5-")):
             # If a safety check declines the request, the API retries it on a suitable model by itself.

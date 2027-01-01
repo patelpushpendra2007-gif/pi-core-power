@@ -12,11 +12,6 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
 </head>
 <body>
-  <div class="spatial-backdrop" aria-hidden="true">
-    <video id="bg-video" autoplay muted loop playsinline preload="none"></video>
-    <canvas id="bgCanvas"></canvas>
-    <div class="scene-vignette"></div>
-  </div>
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand">
@@ -108,34 +103,10 @@
       <header class="topbar">
         <div class="topbar-info">
           <button id="sidebarToggleBtn" class="icon-btn mobile-menu-btn" type="button" aria-label="Toggle settings sidebar" aria-expanded="false">☰</button>
-          <span class="core-status-orb" aria-hidden="true">
-            <span class="status-orb-ring"></span>
-            <span class="status-orb-sphere"></span>
-          </span>
-          <span class="core-status-text" id="coreStatusText" aria-live="polite">CORE · IDLE</span>
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="core-status-text" id="coreStatusText" aria-live="polite">Ready</span>
           <span class="badge-mode" id="activeBrainBadge">PCP 6.1 Ready</span>
           <span class="badge-session" id="sessionLabel">Session: web-default</span>
-        </div>
-        <div class="spatial-controls">
-          <label class="sr-only" for="hudThemeSelect">HUD Theme</label>
-          <select id="hudThemeSelect" class="hud-theme-select" aria-label="HUD Theme">
-            <option value="jarvis">J.A.R.V.I.S. Tactical HUD</option>
-            <option value="cyberpunk">Cyberpunk Overdrive</option>
-            <option value="deep-space">Deep Space Quantum</option>
-          </select>
-          <button id="sceneMenuBtn" class="chip hud-control" type="button" aria-expanded="false" aria-controls="sceneMenu">Bg Video / Scene</button>
-          <button class="chip hud-control fx-toggle" id="fxModeBtn" type="button" aria-label="Change 3D engine quality">3D Engine · Ultra</button>
-          <div id="sceneMenu" class="scene-menu hidden" role="group" aria-label="Background video and scenes">
-            <div class="scene-menu-heading">Choose a live scene</div>
-            <button type="button" class="scene-choice is-active" data-scene="nebula">Cyber Nebula</button>
-            <button type="button" class="scene-choice" data-scene="tunnel">Quantum Tunnel</button>
-            <button type="button" class="scene-choice" data-scene="matrix">Deep Matrix Grid</button>
-            <button type="button" class="scene-choice" data-scene="solar">Solar Plasma</button>
-            <div class="scene-menu-divider"></div>
-            <button id="chooseBgVideoBtn" type="button" class="scene-choice">Choose local video…</button>
-            <button id="clearBgVideoBtn" type="button" class="scene-choice">Return to live scene</button>
-            <input id="bgVideoInput" type="file" accept="video/mp4,video/webm,.mp4,.webm" hidden />
-          </div>
         </div>
         <div class="quick-chips">
           <button type="button" class="chip" id="openChatLearning" aria-haspopup="dialog" hidden>Chat learning</button>
@@ -150,9 +121,9 @@
       </header>
 
       <div id="chatFeed" class="chat-feed">
-        <div class="welcome-card" data-tilt-card>
+        <div class="welcome-card">
           <div class="welcome-copy">
-            <span class="hero-eyebrow"><span class="pulse-dot"></span> AUTONOMOUS INTELLIGENCE · ONLINE</span>
+            <span class="hero-eyebrow">AI assistant · coding · research · CTF practice</span>
             <h2>Welcome to Pi Core Power 6.1</h2>
             <p>
               Ask in <strong>Hindi, Hinglish, English, or 25+ languages</strong>.
@@ -161,31 +132,15 @@
             </p>
             <div class="hero-status-line">
               <span class="hero-status-mark"></span>
-              <span id="coreStateText">Neural core standing by</span>
+              <span id="coreStateText">Ready</span>
               <span class="hero-status-divider"></span>
-              <span>LOCAL CONTROL · SECURE SESSION</span>
+              <span>Plans, checks its work and says when it is unsure</span>
             </div>
-          </div>
-          <div class="core-stage" id="coreStage" aria-label="Expressive animated 3D holographic AI avatar">
-            <canvas id="coreCanvas" aria-hidden="true"></canvas>
-            <div class="core-css-fallback" aria-hidden="true">
-              <span class="fallback-particle particle-a"></span>
-              <span class="fallback-particle particle-b"></span>
-              <span class="fallback-particle particle-c"></span>
-              <span class="fallback-particle particle-d"></span>
-              <span class="fallback-particle particle-e"></span>
-              <span class="fallback-ring ring-one"></span>
-              <span class="fallback-ring ring-two"></span>
-              <span class="fallback-ring ring-three"></span>
-              <span class="fallback-sphere"><span class="sphere-grid"></span></span>
-            </div>
-            <div class="avatar-reticle" aria-hidden="true"></div>
-            <div id="liveVoiceCaptions" class="live-voice-captions" aria-live="polite">Live Voice HUD standing by</div>
-            <div class="core-stage-caption"><span class="core-caption-pip"></span><span id="coreStageLabel" aria-live="polite">HOLOGRAPHIC AVATAR / IDLE</span></div>
           </div>
         </div>
       </div>
 
+      <div id="liveVoiceCaptions" class="live-voice-captions" aria-live="polite" hidden></div>
       <div id="attachmentTray" class="attachment-tray hidden"></div>
       <div id="memoryConsentBanner" class="consent-banner hidden"></div>
 

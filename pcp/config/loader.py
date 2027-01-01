@@ -87,7 +87,7 @@ class MemorySettings(BaseModel):
     chroma_dir: str = "data/chroma_db"
     chroma_collection: str = "pcp_long_term_memory"
     short_term_max_turns: int = 20
-    short_term_token_budget: int = 6000
+    short_term_token_budget: int = 16000
     long_term_top_k: int = 5
     require_permission_for_long_term: bool = True
 

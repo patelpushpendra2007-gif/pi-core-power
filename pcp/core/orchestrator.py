@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from pcp.agents.coordinator import MultiAgentCoordinator
-from pcp.brain.base import BrainNotConfiguredError, track_models
+from pcp.brain.base import BrainNotConfiguredError, reset_reasoning_effort, set_reasoning_effort, track_models
 from pcp.brain.manager import BrainManager
 from pcp import base_lm
 from pcp.chat_learning import ChatLearner
@@ -56,6 +56,17 @@ from pcp.workspace.code_workflows import CodeWorkflowService
 from pcp.workspace.service import WorkspaceService
 
 logger = logging.getLogger(__name__)
+
+# Thinking depth per response mode. Extended Thinking raises any of them to "high".
+# Deeper thinking costs tokens and time, not extra requests, so it suits the free quota.
+_EFFORT_BY_MODE = {
+    "critical": "low",
+    "balanced": "low",
+    "deep": "medium",
+    "code": "medium",
+    "ctf": "medium",
+    "webctf": "medium",
+}
 
 
 class PCPOrchestrator:
@@ -136,7 +147,15 @@ class PCPOrchestrator:
         self.memory.short_term.compact_session(session_id, user_id, summary, language)
         return {"session_id": session_id, "summary": summary}
 
-    async def handle_message(
+    async def handle_message(self, *args: Any, **kwargs: Any) -> PCPResponse:
+        """Answer one message. The chosen mode sets how deeply the model thinks for every call it makes."""
+        token = set_reasoning_effort(_EFFORT_BY_MODE.get(str(kwargs.get("mode", "balanced")), "low"))
+        try:
+            return await self._handle_message(*args, **kwargs)
+        finally:
+            reset_reasoning_effort(token)
+
+    async def _handle_message(
         self,
         text: str,
         session_id: str = "default",
@@ -533,7 +552,7 @@ class PCPOrchestrator:
                         f"Other skills you can read with load_skill:\n{self.skills.catalog()}",
                         f"Files the user attached:\n{files}" if files else "",
                     ])),
-                    history=[{"role": m.role, "content": m.content} for m in recent_history[-6:]],
+                    history=[{"role": m.role, "content": m.content} for m in recent_history[-10:]],
                     on_event=emit_event if on_event is not None else None,
                 )
             except Exception as exc:
@@ -786,7 +805,7 @@ class PCPOrchestrator:
                 "\n\nCRITICAL FAST PATH: Give concise, numbered, action-first steps. "
                 "Put the safest immediate action first and avoid lengthy background."
             )
-        messages = [{"role": m.role, "content": m.content} for m in recent_history[-8:]]
+        messages = [{"role": m.role, "content": m.content} for m in recent_history[-12:]]
         user_payload = user_text
         if evidence_blocks:
             user_payload += (
