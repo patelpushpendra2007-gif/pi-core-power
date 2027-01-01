@@ -7,6 +7,7 @@
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="/static/styles.css" />
   <link rel="stylesheet" href="/static/web-practice.css" />
+  <link rel="stylesheet" href="/static/chat-learning.css" />
   <link rel="stylesheet" href="/static/ctf-lab.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
 </head>
@@ -137,6 +138,7 @@
           </div>
         </div>
         <div class="quick-chips">
+          <button type="button" class="chip" id="openChatLearning" aria-haspopup="dialog" hidden>Chat learning</button>
           <button type="button" class="chip ctf-chip-accent" id="openCtfLabBtn" aria-haspopup="dialog">⚡ CTF Lab</button>
           <button class="chip" data-prompt="Solve 3*x**2 - 12 = 0">Math Solver</button>
           <button type="button" class="chip" id="openPractice" aria-haspopup="dialog">Web Practice</button>
@@ -153,8 +155,9 @@
             <span class="hero-eyebrow"><span class="pulse-dot"></span> AUTONOMOUS INTELLIGENCE · ONLINE</span>
             <h2>Welcome to Pi Core Power 6.1</h2>
             <p>
-              Ask anything in <strong>Hindi, Hinglish, English, or 25+ languages</strong>. Every factual answer goes through
-              <strong>Self-Critique + Web Cross-Check + Hallucination Scoring</strong>, and preferences are only stored in ChromaDB with your permission.
+              Ask in <strong>Hindi, Hinglish, English, or 25+ languages</strong>.
+              Manage your reply preferences in <strong>Chat learning</strong>.
+              Saving personal facts to Memory Vault requires your permission.
             </p>
             <div class="hero-status-line">
               <span class="hero-status-mark"></span>
@@ -270,6 +273,48 @@
 
   <div id="notice" class="notice hidden" role="status" aria-live="polite"></div>
 
+  <dialog id="chatLearning" aria-labelledby="chatLearningTitle">
+    <header>
+      <h2 id="chatLearningTitle">Chat learning</h2>
+      <button id="clClose" type="button" aria-label="Close chat learning">×</button>
+    </header>
+    <label class="cl-switch"><input type="checkbox" id="clEnabled"> Learn from my chats</label>
+    <p id="clDescription">Your personal model learns how you like replies across sessions.
+      It saves preference weights on the server. Chat history is separate.</p>
+    <section class="cl-card" aria-label="Personal model">
+      <div class="cl-counts">
+        <span><strong id="clTurns">–</strong> Chat updates</span>
+        <span><strong id="clWeights">–</strong> Weights</span>
+        <span><strong id="clFeedback">–</strong> Corrections</span>
+      </div>
+      <p id="clLearned" role="status"></p>
+    </section>
+    <div id="clTeach" hidden>
+      <h3>For replies like the last one</h3>
+      <div class="cl-buttons">
+        <button data-preference="short">Shorter</button><button data-preference="detailed">More detail</button>
+        <button data-preference="simple">Simpler</button><button data-preference="steps">Steps</button>
+        <button data-preference="example">Examples</button><button data-preference="bullets">Bullets</button>
+      </div>
+    </div>
+    <details id="clPair">
+      <summary>Sync chat preferences</summary>
+      <p>Pair with a private chat code. This code is separate from Web Tutor. Anyone with it can change or reset your preferences.</p>
+      <div class="cl-buttons" id="clPaired" hidden>
+        <button id="clShow">Show code</button><button id="clLeave">Unlink this device</button>
+      </div>
+      <input id="clCode" aria-label="Private chat pairing code" readonly hidden autocomplete="off">
+      <div class="cl-buttons">
+        <input type="password" id="clInput" placeholder="Code from another device" aria-label="Chat pairing code"
+               maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button id="clJoin">Connect</button>
+      </div>
+    </details>
+    <p id="clNotice" role="status"></p>
+    <footer>
+      <button id="clRefresh">Refresh</button><button id="clReset" disabled>Reset chat model</button>
+    </footer>
+  </dialog>
   <dialog class="practice" id="practice" aria-labelledby="practiceTitle">
     <header>
       <h2 id="practiceTitle">Web Practice</h2>
@@ -378,6 +423,7 @@
   <script src="/static/web-practice-checks.js"></script>
   <script src="/static/custom-practice.js"></script>
   <script src="/static/tutor-learning.js"></script>
+  <script src="/static/chat-learning.js"></script>
   <script src="/static/ctf-lab.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/web-practice.js"></script>

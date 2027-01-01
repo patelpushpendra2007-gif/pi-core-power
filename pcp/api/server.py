@@ -13,12 +13,13 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from pcp import __app_name__, __version__
+from pcp.api.chat_learning import for_chat, install_chat_learning
 from pcp.api.security import OWNER_COOKIE, SESSION_SECONDS, AccessPolicy, SecurityMiddleware, cookie_header
 from pcp.api.tutor_sync import install_sync
 from pcp.core.access import current_access
@@ -32,6 +33,7 @@ class ChatRequest(BaseModel):
     practice_choices: str | None = Field(default=None, max_length=10, pattern=r"^[ABC]{10}$")
     tutor_hint: TutorHint | None = None
     learn_topics: bool = False
+    learn_chat: bool = False
     session_id: str = "default"
     user_id: str = "default"
     preferred_language: str | None = None
@@ -197,6 +199,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
     app.add_middleware(SecurityMiddleware, policy=policy)
     app.state.pcp = pcp_engine
     install_sync(app, pcp_engine, policy)
+    install_chat_learning(app, pcp_engine, policy)
 
     @app.post("/api/auth/login")
     async def login(req: LoginRequest) -> JSONResponse:
@@ -220,6 +223,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
             "local_practice": current_access().local and enabled,
             "practice_enabled": enabled,
             "tutor_sync": enabled and app.state.tutor_store is not None,
+            "chat_learning": app.state.chat_store is not None and (current_access().owner or policy.guest_chat),
             "login_available": bool(policy.token),
             "guest_chat": policy.guest_chat,
             "hosted": policy.hosted,
@@ -331,12 +335,16 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
         return {"models": names, "status": pcp_engine.brain.list_status()}
 
     @app.post("/api/chat")
-    async def chat(req: ChatRequest) -> dict[str, Any]:
+    async def chat(req: ChatRequest, request: Request, response: Response) -> dict[str, Any]:
         req = _scope_chat(req)
         _restore_attachments(req, _uploads_dir())
+        learner, cookie = for_chat(request, req, policy)
+        if cookie:
+            response.set_cookie(**cookie)
         try:
             resp = await pcp_engine.handle_message(
                 text=req.message,
+                chat_learner=learner,
                 practice_choices=req.practice_choices,
                 tutor_hint=req.tutor_hint,
                 learn_topics=req.learn_topics,
@@ -357,9 +365,10 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
         return resp.model_dump()
 
     @app.post("/api/chat/stream")
-    async def chat_stream(req: ChatRequest) -> StreamingResponse:
+    async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
         req = _scope_chat(req)
         _restore_attachments(req, _uploads_dir())
+        learner, cookie = for_chat(request, req, policy)
         if req.project_id:
             try:
                 pcp_engine.projects.get_project(req.project_id)
@@ -384,6 +393,7 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
                 try:
                     response = await pcp_engine.handle_message(
                         text=req.message,
+                        chat_learner=learner,
                         practice_choices=req.practice_choices,
                         tutor_hint=req.tutor_hint,
                         learn_topics=req.learn_topics,
@@ -423,11 +433,14 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
 
-        return StreamingResponse(
+        stream = StreamingResponse(
             event_gen(),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+        if cookie:
+            stream.set_cookie(**cookie)
+        return stream
 
     @app.get("/api/workspace/files")
     async def workspace_files(path: str = ".") -> dict[str, Any]:

@@ -15,6 +15,40 @@ Open source under the [MIT licence](LICENSE). Live demo: <https://pi-core-power-
 | **Best / Balanced / Fast** | One click picks a model tier. Each answer shows the model that really replied. |
 | **Kilo Code** | Use Kilo Gateway models here, or use PCP's skills and CTF tools inside Kilo Code. |
 
+### Chat learning
+
+Open **Chat learning** above the conversation. On deployments with storage, Web
+Studio enables a private reply preference model by default. It learns across
+sessions from successful ordinary chat turns, including streamed replies.
+For example, ask *Explain rainbows in simple words with an example*. Start a
+new session and ask *Explain why clouds look white*. The **Adapted** button
+shows which preferences were offered to the answering model. The provider may
+still choose different wording. Pick a feedback button for a stronger correction.
+
+The server updates a small set of softmax classifiers using online gradient
+descent. They learn length, format, terminology, examples, tone and language
+for ambiguous follow-ups. Explicit cues have stronger influence than the weak
+balanced default on unmarked turns. A current request or selected writing style
+takes priority. These classifiers personalize response presentation. They leave
+the provider's generative weights unchanged. Personal facts still use the
+separate Memory Vault consent flow. Earlier chat history is never replayed to train.
+
+The panel shows training updates, parameter count and corrections. Parameter
+count measures model size. It can stay constant as weight values change.
+
+- **Learn from my chats** pauses learning and personalization on this device.
+- **Sync chat preferences** shows a private pairing code after the first update.
+  Use **Connect** on another device. Switching profiles keeps each profile separate.
+  Use a chat code here, and a Web Tutor code for Web Practice.
+- **Reset chat model** clears these weights on linked devices. **Unlink this device**
+  removes its cookie. Save the code privately if you plan to reconnect.
+
+Chat learning uses local SQLite in development and private Blob storage on Vercel.
+API clients opt in with `learn_chat: true` on `/api/chat` or `/api/chat/stream`
+and retain the device cookie across requests. Paused chats, urgent or refused
+requests, clarifications, failed provider calls and specialist CTF sessions skip
+training. Web Practice uses its own topic model. Learning outages leave chat available.
+
 ### Practice web fundamentals
 
 Select **Web Practice** at the top of Web Studio to ask your own question or try the ten-question

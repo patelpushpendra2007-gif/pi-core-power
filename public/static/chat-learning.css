@@ -1,0 +1,42 @@
+#openChatLearning { color: var(--accent); }
+#openChatLearning[hidden], #chatLearning [hidden] { display: none; }
+#chatLearning {
+  color-scheme: dark;
+  color: #e8effb; background: #0b1524; border: 1px solid #314965;
+  border-radius: 18px; width: min(460px, calc(100vw - 28px)); padding: 22px;
+  max-height: 91dvh; overflow: auto; box-shadow: 0 22px 80px #0009;
+  font: 14px/1.5 system-ui, sans-serif;
+}
+#chatLearning::backdrop { background: #030814bf; backdrop-filter: blur(6px); }
+#chatLearning header, #chatLearning footer, .cl-buttons, .cl-switch, .cl-counts {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+#chatLearning header, #chatLearning footer, .cl-counts { justify-content: space-between; }
+#chatLearning h2, #chatLearning h3 { font-size: 19px; margin: 0; }
+#chatLearning h3 { font-size: 14px; }
+#chatLearning button {
+  color: #deecfe; background: #15263b; border: 1px solid #38516e; border-radius: 10px;
+  padding: 8px 12px; font: 500 13px/1.35 system-ui, sans-serif; cursor: pointer;
+}
+#chatLearning button:hover:enabled, #chatLearning :focus-visible { border-color: var(--accent); }
+#chatLearning button:disabled { opacity: .55; cursor: default; }
+#chatLearning #clClose { background: none; border: 0; padding: 0 6px; font-size: 24px; }
+#chatLearning p { font-size: 13px; line-height: 1.55; color: #b7c8dd; margin: 8px 0 0; }
+.cl-switch { margin-top: 16px; font-weight: 600; cursor: pointer; }
+#clEnabled { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.cl-card { padding: 14px; margin: 16px 0; border-radius: 12px; background: #101f33; }
+.cl-counts { color: #b7c8dd; font-size: 12px; }
+.cl-counts strong { display: block; color: var(--accent); font: 600 20px/1.5 system-ui; }
+#chatLearning #clLearned { color: #e4edfa; }
+.cl-buttons { margin-top: 9px; }
+#clPair { margin: 16px 0; padding: 12px 0; border-block: 1px solid #293d56; }
+#clPair summary { font-weight: 600; cursor: pointer; }
+#clPair input { min-width: 0; padding: 9px; flex: 1 1 160px; font-size: 13px; }
+#clCode { width: 100%; margin-top: 10px; font-family: monospace; }
+#chatLearning #clNotice:not(:empty) { margin-bottom: 12px; color: #ffdb9d; }
+#chatLearning #clReset { color: #ffcaca; }
+@media (max-width: 440px) {
+  #chatLearning { padding: 15px; }
+  .cl-card { padding: 10px; }
+  .cl-counts { font-size: 11px; }
+}

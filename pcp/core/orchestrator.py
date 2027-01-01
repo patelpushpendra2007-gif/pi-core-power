@@ -15,6 +15,7 @@ from typing import Any
 from pcp.agents.coordinator import MultiAgentCoordinator
 from pcp.brain.base import BrainNotConfiguredError, track_models
 from pcp.brain.manager import BrainManager
+from pcp.chat_learning import ChatLearner
 from pcp.agents.code_agent import CodeAgent, CodeAgentResult
 from pcp.config.loader import PCPConfig, load_config
 from pcp.core.clarifier import AmbiguityClarifier
@@ -153,6 +154,7 @@ class PCPOrchestrator:
         practice_choices: str | None = None,
         tutor_hint: TutorHint | None = None,
         learn_topics: bool = False,
+        chat_learner: ChatLearner | None = None,
     ) -> PCPResponse:
         start_time = time.perf_counter()
         used_models = track_models()
@@ -432,6 +434,21 @@ class PCPOrchestrator:
                 )
 
         # 6. Execution: Multi-Agent Mode vs Direct Tool-Augmented Mode
+        # Personal preferences only affect presentation. Never use them for
+        # routing, choosing tools, approvals, urgent tasks or specialist labs.
+        if (self.router.is_critical_query(user_text) or mode == "ctf" or not user_text
+                or any(item.category == "ctf" for item in active_skills)):
+            chat_learner = None
+        if chat_learner:
+            guide = await chat_learner.guide(
+                user_text, route.primary_intent, lang_info.code, response_style,
+                allow_language=not preferred_language and not recent_history and not route.is_critical,
+            )
+            if chat_learner.language:
+                lang_info = get_language_info(chat_learner.language)
+                self.memory.short_term.set_session_language(session_id, lang_info.code)
+            if guide:
+                workspace_rules += "\n\n" + guide
         internal_thinking = ""
         draft_answer = ""
         provider_used = self.brain.active_provider_name
@@ -568,8 +585,15 @@ class PCPOrchestrator:
         )
 
         dedup_artifacts = list(dict.fromkeys(artifacts))
+        chat_learning = None
+        if (chat_learner and safety_out.allowed and draft_answer.strip()
+                and provider_used != "unconfigured"
+                and not draft_answer.startswith(("LLM API request failed:", "The agent stopped before it finished:",
+                                                 "Multi-agent plan prepared, but no cloud LLM"))):
+            chat_learning = await chat_learner.finish()
         return PCPResponse(
             answer=draft_answer,
+            chat_learning=chat_learning,
             session_id=session_id,
             language=lang_info,
             route=route,
