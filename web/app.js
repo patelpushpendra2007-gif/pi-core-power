@@ -45,6 +45,7 @@ const modeDescriptions = {
   balanced: "Smart routing, parallel tools, and quick verification.",
   deep: "Your chosen model with a silent Critic review and full verification.",
   code: "Reads, edits and tests files step by step. Commands wait for your approval.",
+  browser: "Opens live pages, inspects DOM/console/network errors, audits a11y/perf, and verifies results.",
   ctf: "Decodes, analyses and solves challenge files, and explains each step.",
 };
 
@@ -413,6 +414,8 @@ function bindEvents() {
   el("micBtn").addEventListener("click", startVoiceInput);
   el("openMemoryBtn").addEventListener("click", openMemoryModal);
   el("openToolsBtn").addEventListener("click", openToolsModal);
+  el("openCapabilitiesBtn")?.addEventListener("click", openCapabilitiesModal);
+  el("openSchedulesBtn")?.addEventListener("click", openSchedulesModal);
   el("sidebarCtfLabBtn")?.addEventListener("click", () => window.pcpCtfLab?.open());
   el("sidebarToggleBtn")?.addEventListener("click", () => {
     const shell = document.querySelector(".app-shell");
@@ -1696,6 +1699,95 @@ async function openToolsModal() {
     )
     .join("");
   el("modalBackdrop").classList.remove("hidden");
+}
+
+async function openCapabilitiesModal() {
+  const res = await apiFetch("/api/capabilities");
+  const data = await res.json();
+  el("modalTitle").textContent = `PCP 6.1 Capabilities Matrix (${data.available_tools}/${data.total_tools} tools)`;
+  const summary = `<div class="card-item"><div><strong>Active Model:</strong> ${escapeHtml(data.active_provider || "none")} / ${escapeHtml(data.active_model || "none")}<br><small>Skills: ${data.enabled_skills_count}/${data.skills_count} enabled · MCP Connected: ${data.mcp_connected} · Scheduled Jobs: ${data.scheduled_tasks_count}</small></div></div>`;
+  const rows = (data.pillars || [])
+    .map(
+      (p) => `<div class="card-item"><div><strong>${p.ready ? "✅" : "⚠️"} ${escapeHtml(p.name)}</strong><br><small>${escapeHtml(p.detail)}</small></div></div>`
+    )
+    .join("");
+  el("modalBody").innerHTML = summary + rows;
+  el("modalBackdrop").classList.remove("hidden");
+}
+
+async function openSchedulesModal() {
+  const res = await apiFetch("/api/schedules");
+  const data = await res.json();
+  const tasks = data.tasks || [];
+  el("modalTitle").textContent = `Scheduler & Cron (${tasks.length})`;
+  const formHtml = `
+    <form id="scheduleCreateForm" class="card-item" style="display:flex;flex-direction:column;gap:8px;">
+      <input id="schedTitle" placeholder="Task title (e.g., Daily repo check)" required />
+      <textarea id="schedPrompt" rows="2" placeholder="Instructions to run when due" required></textarea>
+      <div class="inline-controls">
+        <select id="schedType">
+          <option value="cron">Recurring (cron)</option>
+          <option value="one_off">One-off (UTC ISO)</option>
+        </select>
+        <input id="schedExpr" placeholder="0 9 * * 1-5 or 2027-01-02T09:00:00Z" required />
+      </div>
+      <button type="submit" class="btn-primary">Create Scheduled Task</button>
+    </form>`;
+  const listHtml = tasks.length
+    ? tasks
+        .map(
+          (t) => `<div class="card-item">
+            <div>
+              <strong>${escapeHtml(t.title)}</strong> <small>[${escapeHtml(t.state)} · ${escapeHtml(t.schedule_type)}]</small><br>
+              <small>${escapeHtml(t.cron_expression || t.fire_time)} · Next: ${escapeHtml(t.next_run_at)}</small><br>
+              <small>${escapeHtml(t.prompt)}</small>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn-secondary" data-sched-toggle="${escapeHtml(t.id)}" data-next-state="${t.state === "active" ? "paused" : "active"}">${t.state === "active" ? "Pause" : "Resume"}</button>
+              <button type="button" class="btn-ghost" data-sched-delete="${escapeHtml(t.id)}">Delete</button>
+            </div>
+          </div>`
+        )
+        .join("")
+    : `<p class="muted">No scheduled tasks yet.</p>`;
+  const body = el("modalBody");
+  body.innerHTML = formHtml + listHtml;
+  el("modalBackdrop").classList.remove("hidden");
+
+  el("scheduleCreateForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const kind = el("schedType").value;
+    const expr = el("schedExpr").value.trim();
+    const payload = {
+      title: el("schedTitle").value.trim(),
+      prompt: el("schedPrompt").value.trim(),
+      schedule_type: kind,
+      cron_expression: kind === "cron" ? expr : "",
+      fire_time: kind === "one_off" ? expr : "",
+    };
+    const resp = await postJson("/api/schedules", payload);
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({ detail: "Failed to create schedule." }));
+      notify(err.detail || "Failed to create schedule.");
+      return;
+    }
+    notify("Scheduled task saved.");
+    openSchedulesModal();
+  });
+  body.querySelectorAll("[data-sched-toggle]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      await postJson(`/api/schedules/${encodeURIComponent(btn.dataset.schedToggle)}/state`, {
+        state: btn.dataset.nextState,
+      });
+      openSchedulesModal();
+    });
+  });
+  body.querySelectorAll("[data-sched-delete]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      await apiFetch(`/api/schedules/${encodeURIComponent(btn.dataset.schedDelete)}`, { method: "DELETE" });
+      openSchedulesModal();
+    });
+  });
 }
 
 function updateVoiceCaption(text) {

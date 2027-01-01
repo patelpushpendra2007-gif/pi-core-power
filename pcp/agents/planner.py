@@ -79,7 +79,7 @@ class PlannerAgent:
 
         needs_research = bool(
             re.search(
-                r"\b(research|find|search|latest|current|news|verify|weather|fx|map|sources|cite)\b",
+                r"(https?://\S+|\b(research|find|search|latest|recent|current|news|verify|weather|fx|map|sources|cite|browser|webpage|screenshot)\b)",
                 q,
                 re.I,
             )

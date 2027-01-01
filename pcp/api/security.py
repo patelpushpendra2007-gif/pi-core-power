@@ -32,6 +32,7 @@ _PUBLIC_READS = {
     "/api/tools",
     "/api/skills",
     "/api/config/model",
+    "/api/capabilities",
 }
 _GUEST_CHAT = {"/api/chat", "/api/chat/stream"}
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}

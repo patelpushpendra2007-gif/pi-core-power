@@ -93,6 +93,19 @@ class PCPOrchestrator:
         )
         self.skills = SkillManager(self.config, self.extension_state)
         self.tools.register(LoadSkillTool(self.skills))
+        from pcp.automation.scheduler import TaskScheduler
+        from pcp.tools.automation_tools import (
+            DeleteScheduledTaskTool,
+            ListScheduledTasksTool,
+            SaveSkillTool,
+            ScheduleTaskTool,
+        )
+
+        self.scheduler = TaskScheduler(self.config.resolve_path(self.config.settings.memory.sqlite_path))
+        self.tools.register(ScheduleTaskTool(self.scheduler))
+        self.tools.register(ListScheduledTasksTool(self.scheduler))
+        self.tools.register(DeleteScheduledTaskTool(self.scheduler))
+        self.tools.register(SaveSkillTool(self.skills))
         self.plugins = PluginManager(self.config, self.tools, self.skills, self.extension_state)
         self.code_agent = CodeAgent(self.brain, self.tools)
         self.projects = ProjectManager(self.config)
@@ -218,6 +231,8 @@ class PCPOrchestrator:
         active_skills = [skill] if skill is not None else self.skills.select(text)
         if mode == "ctf" and (solver := self.skills.get("ctf-solver")) and solver not in active_skills:
             active_skills = [solver, *active_skills]
+        if mode == "browser" and (browser_skill := self.skills.get("browser-inspect")) and browser_skill not in active_skills:
+            active_skills = [browser_skill, *active_skills]
         if active_skills:
             workspace_rules += f"\n\n{render_skills(active_skills)}"
 
@@ -483,7 +498,7 @@ class PCPOrchestrator:
             )
 
         # 5. Ambiguity Clarifier
-        agent_mode = mode in {"code", "ctf"} and not route.is_critical and self.brain.has_active_provider()
+        agent_mode = mode in {"code", "ctf", "browser"} and not route.is_critical and self.brain.has_active_provider()
         if not skip_clarification and not route.is_critical and not agent_mode and skill is None:
             is_ambig, questions = self.clarifier.inspect(
                 text=user_text,
@@ -556,13 +571,14 @@ class PCPOrchestrator:
                     on_event=emit_event if on_event is not None else None,
                 )
             except Exception as exc:
-                logger.exception("The coding agent stopped")
+                logger.exception("The agent stopped")
                 outcome = CodeAgentResult(answer=f"The agent stopped before it finished: {exc}")
             draft_answer = outcome.answer
             tool_traces.extend(outcome.traces)
             agent_steps.extend(outcome.steps)
             workspace_changes.extend(outcome.changes)
             artifacts.extend(outcome.artifacts)
+            sources.extend(outcome.sources)
         elif route.needs_multi_agent and self.config.settings.multi_agent.enabled:
             ma_state = await self.multi_agent.run(
                 user_query=user_text,
@@ -770,6 +786,33 @@ class PCPOrchestrator:
             api_block = await self._run_api_heuristic(user_text, tool_traces, sources)
             if api_block:
                 evidence_blocks.append(f"[Live API Connector Data]\n{api_block}")
+
+        explicit_urls = list(dict.fromkeys(
+            u.rstrip(".,;:!?)") for u in re.findall(r"https?://[^\s<>'\"()]+", user_text, re.I)
+        ))
+        if explicit_urls:
+            from pcp.core.access import tool_allowed
+
+            has_browser = self.tools.get("browser_open") is not None and tool_allowed("browser")
+            for url in explicit_urls[:2]:
+                used_live = False
+                if has_browser:
+                    br_res, br_trace = await self.tools.invoke("browser_open", url=url)
+                    tool_traces.append(br_trace)
+                    if br_res.success:
+                        used_live = True
+                        sources.extend(br_res.sources)
+                        evidence_blocks.append(f"[Live Browser Inspection: {url}]\n{br_res.text[:4000]}")
+                        try:
+                            await self.tools.invoke("browser_close")
+                        except Exception:
+                            pass
+                if not used_live:
+                    read_res, r_trace = await self.tools.invoke("web_read", url=url, max_chars=4000)
+                    tool_traces.append(r_trace)
+                    if read_res.success:
+                        sources.extend(read_res.sources)
+                        evidence_blocks.append(f"[Page Content: {url}]\n{read_res.text[:3000]}")
 
         if "web_search" in route.recommended_tools and not any(t.tool_name == "api_connector" and t.success for t in tool_traces):
             res, trace = prefetched_web_search or await self.tools.invoke(

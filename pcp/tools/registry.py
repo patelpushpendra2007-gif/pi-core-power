@@ -32,6 +32,7 @@ from pcp.tools.ctf_tools import (
 from pcp.tools.web_tools import WebReadTool, WebSearchTool
 
 _EXTERNAL_TOOL_TIMEOUT_SECONDS = 3.0
+_BROWSER_TOOL_TIMEOUT_SECONDS = 25.0
 _TOOL_CACHE_TTL_SECONDS = 30.0
 _TOOL_CACHE_MAX_ENTRIES = 256
 _CACHEABLE_TOOLS = {"web_search", "web_read", "api_connector"}
@@ -40,9 +41,16 @@ _CACHEABLE_TOOLS = {"web_search", "web_read", "api_connector"}
 class ToolRegistry:
     """Central plugin registry supporting built-in tools and external plugin modules."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        external_timeout_seconds: float | None = None,
+        browser_timeout_seconds: float | None = None,
+    ) -> None:
         self._tools: dict[str, BaseTool] = {}
         self._result_cache: dict[str, tuple[float, ToolResult]] = {}
+        self._external_timeout_seconds = external_timeout_seconds
+        self._browser_timeout_seconds = browser_timeout_seconds
 
     def register(self, tool: BaseTool) -> None:
         self._tools[tool.name] = tool
@@ -87,18 +95,32 @@ class ToolRegistry:
             if cached is not None:
                 return cached, self._make_trace(name, kwargs, cached, 0)
 
+        timeout_s: float | None = None
+        if tool.category in {"web", "api"}:
+            timeout_s = (
+                self._external_timeout_seconds
+                if self._external_timeout_seconds is not None
+                else _EXTERNAL_TOOL_TIMEOUT_SECONDS
+            )
+        elif tool.category == "browser":
+            timeout_s = (
+                self._browser_timeout_seconds
+                if self._browser_timeout_seconds is not None
+                else _BROWSER_TOOL_TIMEOUT_SECONDS
+            )
+
         try:
-            if tool.category in {"web", "api"}:
+            if timeout_s is not None:
                 res = await asyncio.wait_for(
                     tool.execute(**kwargs),
-                    timeout=_EXTERNAL_TOOL_TIMEOUT_SECONDS,
+                    timeout=timeout_s,
                 )
             else:
                 res = await tool.execute(**kwargs)
         except TimeoutError:
             res = ToolResult(
                 success=False,
-                error=f"Tool '{name}' timed out after {_EXTERNAL_TOOL_TIMEOUT_SECONDS:g} seconds.",
+                error=f"Tool '{name}' timed out after {timeout_s:g} seconds.",
             )
         except Exception as exc:
             res = ToolResult(success=False, error=f"Unhandled error in tool '{name}': {exc}")
@@ -206,7 +228,10 @@ def build_default_registry(
     from pcp.workspace.commands import CommandExecutor
     from pcp.workspace.service import WorkspaceService
 
-    registry = ToolRegistry()
+    registry = ToolRegistry(
+        external_timeout_seconds=float(config.settings.web.page_read_timeout_seconds),
+        browser_timeout_seconds=float(config.settings.browser.action_timeout_seconds),
+    )
     workspace_service = workspace or WorkspaceService(config)
     terminal_executor = command_executor or CommandExecutor(workspace_service)
     tools: list[BaseTool] = [
@@ -234,16 +259,34 @@ def build_default_registry(
     # Reading attachments needs no heavy packages, so it works on Vercel too. PDF, Word and Excel
     # readers load their libraries only when such a file arrives.
     from pcp.tools.file_tools import FileReaderTool
+    from pcp.tools.github_tools import GitHubInspectTool
     from pcp.tools.image_tools import ImageUnderstandTool
+    from pcp.tools.subagent_tools import SpawnSubagentsTool
 
-    tools.extend([FileReaderTool(config), ImageUnderstandTool(config, brain)])
+    tools.extend(
+        [
+            FileReaderTool(config),
+            ImageUnderstandTool(config, brain),
+            SpawnSubagentsTool(brain),
+            GitHubInspectTool(),
+        ]
+    )
 
     if not os.environ.get("VERCEL"):
+        from pcp.tools.browser_tools import (
+            BrowserAuditTool,
+            BrowserCloseTool,
+            BrowserInteractTool,
+            BrowserOpenTool,
+            BrowserScreenshotTool,
+            BrowserSessionManager,
+        )
         from pcp.tools.file_tools import FileWriterTool
         from pcp.tools.image_tools import ImageGenerateTool
         from pcp.tools.math_solver import MathSolverTool
         from pcp.tools.voice_tools import VoiceSTTTool, VoiceTTSTool
 
+        browser_manager = BrowserSessionManager(config)
         tools.extend(
             [
                 FileWriterTool(config),
@@ -251,6 +294,11 @@ def build_default_registry(
                 ImageGenerateTool(config, brain),
                 VoiceSTTTool(brain),
                 VoiceTTSTool(config, brain),
+                BrowserOpenTool(browser_manager),
+                BrowserInteractTool(browser_manager),
+                BrowserScreenshotTool(browser_manager),
+                BrowserAuditTool(browser_manager),
+                BrowserCloseTool(browser_manager),
             ]
         )
 

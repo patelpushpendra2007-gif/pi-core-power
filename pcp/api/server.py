@@ -43,7 +43,7 @@ class ChatRequest(BaseModel):
     multi_agent: bool = True
     verify: bool | None = None
     skip_clarification: bool = False
-    mode: Literal["critical", "balanced", "deep", "code", "ctf"] = "deep"
+    mode: Literal["critical", "balanced", "deep", "code", "browser", "ctf"] = "deep"
     extended_thinking: bool = False
     response_style: Literal["normal", "concise", "explanatory", "formal", "hinglish_peer"] = "normal"
     project_id: str | None = None
@@ -126,6 +126,26 @@ class CompactRequest(BaseModel):
     session_id: str = "default"
     user_id: str = "default"
     language: str = "en"
+
+
+class ScheduleCreateRequest(BaseModel):
+    title: str = Field(max_length=120)
+    prompt: str = Field(max_length=4000)
+    schedule_type: Literal["one_off", "cron"]
+    fire_time: str = ""
+    cron_expression: str = ""
+
+
+class ScheduleStateRequest(BaseModel):
+    state: Literal["active", "paused"]
+
+
+class SkillCreateRequest(BaseModel):
+    name: str = Field(max_length=64)
+    description: str = Field(max_length=1024)
+    instructions: str = Field(max_length=48000)
+    category: str = "custom"
+    keywords: str = ""
 
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -289,6 +309,20 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
     async def reload_skills() -> dict[str, Any]:
         await asyncio.to_thread(pcp_engine.skills.reload)
         return await get_skills()
+
+    @app.post("/api/skills/create")
+    async def create_skill(req: SkillCreateRequest) -> dict[str, Any]:
+        res, _ = await pcp_engine.tools.invoke(
+            "save_skill",
+            skill_name=req.name,
+            description=req.description,
+            instructions=req.instructions,
+            category=req.category,
+            keywords=req.keywords,
+        )
+        if not res.success:
+            raise HTTPException(status_code=400, detail=res.error)
+        return {"skill": res.data}
 
     @app.post("/api/skills/{name}")
     async def toggle_skill(name: str, req: ToggleRequest) -> dict[str, Any]:
@@ -744,6 +778,103 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
         if not res.success:
             raise HTTPException(status_code=400, detail=res.error)
         return {"transcript": res.text, "data": res.data}
+
+    @app.get("/api/capabilities")
+    async def capabilities() -> dict[str, Any]:
+        import importlib.util
+        import shutil
+
+        tool_names = set(pcp_engine.tools.tool_names())
+        available_names = {t["name"] for t in pcp_engine.tools.available_tools()}
+        playwright_ok = importlib.util.find_spec("playwright") is not None
+        gh_ok = shutil.which("gh") is not None
+        mcp_servers = pcp_engine.mcp.status().get("servers", [])
+        skills_list = pcp_engine.skills.list()
+        owner_mode = current_access().owner
+        schedule_count = len(pcp_engine.scheduler.list()) if owner_mode else 0
+        return {
+            "active_provider": pcp_engine.brain.active_provider_name,
+            "active_model": pcp_engine.brain.active_model_name,
+            "total_tools": len(tool_names),
+            "available_tools": len(available_names),
+            "skills_count": len(skills_list),
+            "enabled_skills_count": sum(1 for s in skills_list if s.get("enabled")),
+            "scheduled_tasks_count": schedule_count,
+            "mcp_connected": sum(1 for s in mcp_servers if s.get("connected")),
+            "pillars": [
+                {
+                    "name": "Software Engineering & Architecture",
+                    "ready": {"read_file", "write_file", "patch_file", "workspace_terminal"}.issubset(tool_names),
+                    "detail": "Multi-step Coding Agent, diffs, /init /review /fix /test /compact.",
+                },
+                {
+                    "name": "Debugging, Testing & Web Audits",
+                    "ready": "python_sandbox" in tool_names and "browser_audit" in tool_names,
+                    "detail": f"Python sandbox, CTF helpers, and read-only browser_audit ({'Playwright ready' if playwright_ok else 'install .[practice]'}).",
+                },
+                {
+                    "name": "Web Research & Live Docs",
+                    "ready": {"web_search", "web_read"}.issubset(tool_names),
+                    "detail": "Live search, direct URL reading, citations, and verification engine.",
+                },
+                {
+                    "name": "Browser Automation & UI Testing",
+                    "ready": "browser_open" in tool_names and playwright_ok,
+                    "detail": f"browser_open/interact/screenshot/audit/close ({'Playwright installed' if playwright_ok else 'optional .[practice] missing'}).",
+                },
+                {
+                    "name": "Visual Creation & Interactive Artifacts",
+                    "ready": "image_understand" in tool_names,
+                    "detail": "Sandboxed HTML/JS preview, Mermaid, KaTeX, versioned artifacts, image tools.",
+                },
+                {
+                    "name": "Multi-Agent Parallelism",
+                    "ready": "spawn_subagents" in tool_names and pcp_engine.config.settings.multi_agent.enabled,
+                    "detail": "Parallel Researcher execution + spawn_subagents (up to 4 concurrent subtasks).",
+                },
+                {
+                    "name": "Automation, Skills & Scheduling",
+                    "ready": {"schedule_task", "save_skill"}.issubset(tool_names),
+                    "detail": f"SQLite scheduler (one-off + cron, {schedule_count} saved) and custom SKILL.md creator.",
+                },
+                {
+                    "name": "GitHub & Multi-Model Ecosystem",
+                    "ready": gh_ok or pcp_engine.brain.has_configured_provider(),
+                    "detail": f"gh CLI: {'available' if gh_ok else 'not installed'} | Provider: {pcp_engine.brain.active_provider_name or 'unconfigured'} ({pcp_engine.brain.active_model_name or 'none'}).",
+                },
+            ],
+        }
+
+    @app.get("/api/schedules")
+    async def list_schedules(state: str | None = None) -> dict[str, Any]:
+        return {"tasks": pcp_engine.scheduler.list(state=state)}
+
+    @app.post("/api/schedules")
+    async def create_schedule(req: ScheduleCreateRequest) -> dict[str, Any]:
+        try:
+            task = pcp_engine.scheduler.create(
+                title=req.title,
+                prompt=req.prompt,
+                schedule_type=req.schedule_type,
+                fire_time=req.fire_time,
+                cron_expression=req.cron_expression,
+            )
+            return {"task": task}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/schedules/{task_id}/state")
+    async def update_schedule_state(task_id: str, req: ScheduleStateRequest) -> dict[str, Any]:
+        try:
+            return {"task": pcp_engine.scheduler.set_state(task_id, req.state)}
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.delete("/api/schedules/{task_id}")
+    async def delete_schedule(task_id: str) -> dict[str, Any]:
+        if not pcp_engine.scheduler.delete(task_id):
+            raise HTTPException(status_code=404, detail="Scheduled task not found.")
+        return {"deleted": True, "id": task_id}
 
     return app
 

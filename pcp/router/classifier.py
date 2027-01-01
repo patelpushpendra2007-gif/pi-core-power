@@ -66,6 +66,20 @@ _TOOL_SPECIFIC_FACTUAL = re.compile(
     re.I,
 )
 
+_URL_PATTERN = re.compile(r"https?://[^\s<>'\"()]+", re.I)
+
+_BROWSER_PATTERNS = re.compile(
+    r"(https?://[^\s<>'\"()]+|"
+    r"\b(browser|webpage|live site|console error|network error|failed request|screenshot|"
+    r"open (?:this |the )?(?:url|link|site|website|page)|"
+    r"visit (?:this |the )?(?:url|link|site|website|page)|"
+    r"inspect (?:this |the )?(?:url|link|site|website|page)|"
+    r"check (?:this |the )?(?:url|link|site|website|page)|"
+    r"browser me(?:in)?|website pr|site par|page pe|kya chal raha|click on|fill form|"
+    r"localhost:\d+)\b)",
+    re.I,
+)
+
 _CREATIVE_WRITING_PATTERNS = re.compile(
     r"\b(brainstorm(?:ing)?|write|writing|draft|compose|creative|story|poem|essay|"
     r"marketing copy|tagline|slogan|fiction|kahani|kavita|likho|likhna)\b|"
@@ -226,6 +240,10 @@ class IntentRouter:
         if _RESEARCH_PATTERNS.search(text):
             scores[RouteIntent.RESEARCH] += 2.4
             recommended_tools.extend(["web_search", "web_read"])
+
+        if _BROWSER_PATTERNS.search(text):
+            scores[RouteIntent.RESEARCH] += 2.6
+            recommended_tools.extend(["browser_open", "web_read"])
 
         if _TOOL_SPECIFIC_FACTUAL.search(text):
             scores[RouteIntent.RESEARCH] += 1.6

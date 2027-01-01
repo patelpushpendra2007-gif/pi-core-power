@@ -313,9 +313,10 @@ A hosted copy treats everyone as a visitor who can only chat. Set `PCP_ACCESS_TO
 
 3. **Configurable Brain Layer & Easy Model Switching**
    - Supports **Google Gemini**, **Anthropic Claude**, **OpenAI**, **Kilo Gateway**, and **OpenAI-compatible Local Models (Ollama/vLLM)** via [`config/models.yaml`](config/models.yaml).
-   - Loads the project-root `.env` before provider initialization; Gemini tries standard API-key mode first (including `AQ.` keys), then falls back to Vertex AI if initialization fails. The default is Gemini 4 Argon. If your key cannot use the chosen model, Gemini 3.8 Flash, 3.6 Flash and then 3.1 Flash Lite are tried.
+   - Loads the project-root `.env` before provider initialization; Gemini tries standard API-key mode first (including `AQ.` keys), then falls back to Vertex AI if initialization fails. Check [`config/models.yaml`](config/models.yaml) for the active default (`gemini-3.5-flash-lite` for fast free quota); for complex multi-step **Coding Agent** and **Browser Agent** tasks, switch to the `balanced` / `best` tier or set `role_overrides.coder` to a stronger reasoning model.
    - Switch providers/models at runtime via CLI (`/model`), REST API (`POST /api/config/model`), or the Web Studio sidebar.
-   - Web chat streams response chunks over Server-Sent Events and reports TTFT plus total latency. Select **Critical / Instant**, **Balanced**, **Deep Pro**, **Coding Agent** or **CTF Solver** from the sidebar.
+   - Web chat streams response chunks over Server-Sent Events and reports TTFT plus total latency. Select **Critical / Instant**, **Balanced**, **Deep Pro**, **Coding Agent**, **Browser Agent**, or **CTF Solver** from the sidebar.
+   - **Browser Agent** (local owner-only, lazy-imports Playwright from `.[practice]`) opens live JS-rendered pages, captures DOM/interactive selectors, console errors, failed network requests, and screenshots with SSRF protection (`browser.allow_local_dev: false` by default).
 
 4. **Router + Multi-Agent Mode**
    - Classifies requests into `chat`, `code`, `math`, `research`, `image`, `file`, and `automation`.

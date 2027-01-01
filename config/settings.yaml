@@ -44,6 +44,14 @@ web:
   page_read_timeout_seconds: 12
   page_read_max_chars: 10000
 
+browser:
+  enabled: true
+  headless: true
+  action_timeout_seconds: 25
+  max_text_chars: 12000
+  max_elements: 60
+  allow_local_dev: false
+
 voice:
   default_tts_backend: "edge"    # edge | openai | pyttsx3
   default_stt_backend: "auto"    # auto | openai | gemini

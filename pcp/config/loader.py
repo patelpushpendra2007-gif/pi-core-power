@@ -121,6 +121,15 @@ class WebSettings(BaseModel):
     page_read_max_chars: int = 10000
 
 
+class BrowserSettings(BaseModel):
+    enabled: bool = True
+    headless: bool = True
+    action_timeout_seconds: int = 25
+    max_text_chars: int = 12000
+    max_elements: int = 60
+    allow_local_dev: bool = False
+
+
 class VoiceSettings(BaseModel):
     default_tts_backend: str = "edge"
     default_stt_backend: str = "auto"
@@ -141,6 +150,7 @@ class AppSettings(BaseModel):
     multi_agent: MultiAgentSettings = Field(default_factory=MultiAgentSettings)
     sandbox: SandboxSettings = Field(default_factory=SandboxSettings)
     web: WebSettings = Field(default_factory=WebSettings)
+    browser: BrowserSettings = Field(default_factory=BrowserSettings)
     voice: VoiceSettings = Field(default_factory=VoiceSettings)
     safety: SafetySettings = Field(default_factory=SafetySettings)
 
