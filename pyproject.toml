@@ -61,7 +61,7 @@ full = [
 include = ["pcp*"]
 
 [tool.setuptools.package-data]
-pcp = ["skills/library/*/SKILL.md", "tutor/weights.json", "tutor/lessons.json", "pi_seed_v1.npz", "pi_seed.txt"]
+pcp = ["skills/library/*/SKILL.md", "tutor/weights.json", "tutor/lessons.json", "pi_seed_v1.npz", "pi_seed_v2.npz", "pi_seed.txt", "pi_seed_v2.txt"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

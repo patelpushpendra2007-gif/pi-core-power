@@ -387,16 +387,24 @@ class PCPOrchestrator:
             generated = await chat_learner.compose(user_text) if plain_turn else ""
             if generated and not self.safety.check_output(generated, lang_code=lang_info.code).allowed:
                 generated = ""
+                chat_learner.lesson = None
             if generated or standalone:
                 report = await chat_learner.prompt_step(user_text) if plain_turn else {}
                 report["base_used"] = bool(generated)
-                answer = generated or ("Pi Seed could not produce a reliable reply. Try a simpler question "
-                                       "or switch to Auto in Chat learning.")
+                kind = chat_learner.local_kind
+                report["base_source"] = kind or "network"
+                if kind == "lesson" and generated:
+                    generated = ("Lesson saved. Ask the same question in a new chat." if report.get("protected")
+                                 else "I could not confirm that the lesson was saved. Please try again.")
+                answer = generated or ("I couldn't solve this reliably on the server. Try a more specific question "
+                                       "or open Chat learning for supported examples.")
+                label = {"solver": " · Local solver", "lesson": " · Teaching",
+                         "comparison": " · Comparison", "retained": " · Retained answer"}.get(kind, "")
                 await emit_token(answer)
                 return PCPResponse(
                     answer=answer, session_id=session_id, language=lang_info, safety=safety_in,
                     provider_used="pi-seed" if generated else "pi-seed-abstain",
-                    model_used=base_lm.NAME, chat_learning=report,
+                    model_used=base_lm.NAME + label, chat_learning=report,
                     latency_ms=_elapsed_ms(start_time), ttft_ms=first_token_ms or _elapsed_ms(start_time),
                 )
 

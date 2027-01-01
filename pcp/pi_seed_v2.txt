@@ -1,0 +1,105 @@
+what is algebra|Algebra represents unknown quantities with symbols. An equation states that two expressions have equal values.
+what is a linear equation|A linear equation has variables only to the first power, with no products of variables. Its graph in two variables is a line.
+what is a quadratic equation|A quadratic equation has the form ax^2 + bx + c = 0 with a nonzero a. Its discriminant is b^2 - 4ac.
+what is a system of equations|A system shares unknowns across equations. A solution must satisfy every equation at once.
+how does elimination work|how to solve simultaneous equations|Multiply equations to match one coefficient. Subtract to remove that variable. Solve the smaller system and substitute back.
+what is a derivative|A derivative measures the instantaneous rate of change of a function. For x^2 the derivative is 2x.
+what is an integral|An integral combines many small contributions. A definite integral can measure signed area under a curve.
+what is a polynomial|A polynomial is a sum of terms with nonnegative integer powers of variables.
+what is the chain rule|Differentiate the outer function at the inner value and multiply by the derivative of the inner function.
+what is the product rule|The derivative of f times g is the derivative of f times g plus f times the derivative of g.
+what is a vector|A vector has magnitude and direction. In a plane it can be described by two components.
+what is a matrix|A matrix is a rectangular array of numbers or expressions arranged in rows and columns.
+what is a function|A function assigns a single output to each allowed input. Several inputs may have the same output.
+what is a logarithm|A logarithm asks which exponent produces a given number from a chosen base. The base two logarithm of eight is three.
+what is the pythagorean theorem|In a right triangle, the square of the hypotenuse equals the sum of the squares of the two shorter sides.
+what is a ratio|A ratio compares quantities by division. A ratio of two to three means two parts for every three parts.
+what is a median|Order the values. Take the middle value, or the mean of the two middle values if the count is even.
+what is variance|Variance measures spread using squared differences from the mean. The population variance divides their sum by the population size.
+what is standard deviation|Standard deviation is the square root of variance. It measures spread in the original units of the data.
+what is probability|Probability measures the likelihood of an event on a scale from zero to one.
+what is conditional probability|Conditional probability restricts attention to cases where a given condition holds. Divide the joint probability by the probability of the condition.
+what is expected value|Multiply each possible outcome by its probability and add the products.
+what is correlation|Correlation measures association. A strong correlation alone cannot establish that one variable causes another.
+what is a hypothesis|A hypothesis is a proposed explanation that can be tested against observations.
+what is a control group|A control group provides a comparison for measuring the effect of the change under study.
+what is velocity|Velocity is the rate of change of position. It includes both speed and direction.
+what is acceleration|Acceleration is the rate of change of velocity. A turn can cause acceleration even at constant speed.
+what is momentum|Momentum is mass times velocity. In an isolated system total momentum stays constant.
+what is kinetic energy|Kinetic energy is the energy of motion. At ordinary speeds it equals half the mass times the square of the speed.
+what is potential energy|Potential energy depends on a system's configuration. A lifted object stores gravitational potential energy.
+what is power|Power measures the rate of energy transfer. One watt means one joule per second.
+what is pressure|Pressure is normal force divided by area. The same force over a smaller area produces higher pressure.
+what is density|Density is mass per unit volume. Divide mass by volume using compatible units.
+what is buoyancy|Buoyancy is the upward force from a fluid. It equals the weight of the displaced fluid.
+what is inertia|Inertia is the tendency to keep a constant velocity unless a net force acts.
+what is refraction|Refraction is the change in direction of a wave when its speed changes as it crosses a boundary at an angle.
+what is reflection|Reflection sends a wave back from a surface. The angle of incidence equals the angle of reflection.
+what is wavelength|Wavelength is the distance between corresponding points of successive waves. Wave speed equals frequency times wavelength.
+what is frequency|Frequency counts cycles per unit time. One hertz is one cycle per second.
+what is heat|Heat is energy transferred because of a temperature difference.
+what is convection|Convection transfers energy by motion of a fluid. Warm air rising above a radiator is one example.
+what is an eclipse|An eclipse occurs when an object passes through a shadow or blocks light from another object.
+what is erosion|Erosion moves rock and soil from one place to another. Water, ice and wind can all transport sediment.
+what is a glacier|A glacier is a large body of ice that moves slowly under its own weight.
+what is a volcano|A volcano is an opening through which molten rock, gases and ash can reach the surface.
+what is the atmosphere|The atmosphere is the layer of gases held around a planet by gravity.
+what is a continent|A continent is one of Earth's large land regions. Different geographic traditions count them in different ways.
+what is a river delta|A delta forms where a river slows and deposits sediment near its mouth.
+what is a watershed|A watershed is the area of land where water drains toward a common outlet.
+what is a light year|A light year is the distance light travels in a vacuum in one year. It measures distance, not time.
+what is a black hole|A black hole is a region whose gravity creates a boundary beyond which light cannot escape to distant observers.
+what is a solar system|A solar system includes a star and the planets, moons and smaller objects bound to it by gravity.
+what is an array|An array organizes values by index. Many languages use zero for the first index.
+what is a stack|A stack removes the most recently added item first. An undo history often works this way.
+what is a queue|A queue removes the earliest added item first. A line at a ticket counter is a useful example.
+what is a graph|A graph represents objects as vertices and connections as edges. Edges may have directions or costs.
+what is a tree in computer science|A tree is a connected graph with no cycles. There is exactly one simple path between any two vertices.
+what is recursion|Recursion solves a problem using smaller instances of itself. A base case stops the calls.
+what is dynamic programming|Dynamic programming stores results of overlapping subproblems and reuses them to build a larger solution.
+what is binary search|Binary search checks the middle of a sorted range and discards the half that cannot contain the target.
+what is time complexity|Time complexity describes how the amount of work changes as the input grows.
+what is a compiler|A compiler translates source text into another representation, often machine instructions or intermediate code.
+what is caching|Caching keeps a result close to where it will be reused. Cached results need a policy for becoming stale.
+what is a transaction|A database transaction groups changes into a unit that can commit together or roll back.
+what is a primary key|A primary key identifies each row of a table uniquely. It may consist of more than one column.
+what is an index in a database|An index organizes selected values for faster lookups. It uses space and adds work when records change.
+what is json|JSON is a text format for values such as objects, arrays, strings, numbers, booleans and null.
+what is a browser|A browser fetches and displays web content. It builds a document tree, computes layout and paints the page.
+what is responsive design|Responsive design adjusts layout to available space so content stays usable on different screen sizes.
+what is accessibility|Accessibility means designing for people with different abilities, including those using keyboards or screen readers.
+what is a unit test|A unit test checks a small piece of behavior with known inputs and expected results.
+what is version control|Version control records changes to files so people can compare versions and collaborate.
+what is an embedding|An embedding represents an item as a vector of learned numbers. Similar items can have nearby representations.
+what is a loss function|A loss function scores the difference between a prediction and its target. Training tries to reduce that score.
+what is gradient descent|Gradient descent adjusts parameters in the direction opposite to the gradient of the loss.
+what is overfitting|Overfitting means learning training examples so closely that performance on new examples suffers.
+what is a validation set|A validation set contains examples held out of training for comparing choices during development.
+what is a transformer|A transformer uses attention to combine information from different positions in a sequence.
+what is attention in ai|Attention assigns different weights to pieces of context when computing a representation.
+what is supervised learning|Supervised learning uses examples paired with targets. A model learns to predict targets from new inputs.
+what is a neural language model|A neural language model uses learned weights to estimate probabilities for the next unit of text.
+what is catastrophic forgetting|New training can interfere with older skills. Rehearsal and separate stored examples can help preserve them.
+what is pi seed|Pi Seed is a small experimental language model. It learns from examples and can use local calculation methods.
+how can i check an answer|Substitute the result into the original problem. Check the units and compare the size with a rough estimate.
+how do i compare two options|Choose criteria first. Score both options using the same evidence and check whether your choice changes with different priorities.
+how do i prepare for an exam|List the topics, test yourself on each one and spend the most time on weak areas. Repeat the test a few days later.
+how do i summarize a chapter|Find the main claim, note the supporting ideas and write a short summary without looking at the text.
+how can i improve my english|Read a short passage daily, retell it in your own words and keep a list of phrases you want to reuse.
+what is a paragraph|A paragraph develops one central idea. Supporting sentences explain it or give examples.
+what is a simile|A simile compares two things using words such as like or as.
+what is a palindrome|A palindrome reads the same forward and backward. Level is an example.
+what is a leap year|A Gregorian year is a leap year if divisible by four, except century years unless divisible by four hundred.
+derivative kya hai|Derivative batata hai ki kisi point par function kitni tezi se badal raha hai.
+integral kya hai|Integral bahut se chhote hisson ka yog hota hai. Isse curve ke neeche ka signed area nikal sakte hain.
+algebra kya hai|Algebra mein anjaan sankhya ko x jaise symbol se likhkar equation solve karte hain.
+average kaise nikale|Sabhi values ko jodo aur phir unki ginti se divide karo.
+probability kya hai|Probability kisi ghatna ke hone ka chance hai. Iski value zero se ek tak hoti hai.
+speed aur velocity mein antar|Speed sirf raftaar batati hai. Velocity mein raftaar ke saath direction bhi hoti hai.
+recursion kya hai|Recursion mein function apne hi chhote problem ko solve karta hai. Base case par ye rukta hai.
+database kya hai|Database data ko organize karta hai taaki use dhoondhna aur badalna aasan ho.
+neural network kya hai|Neural network calculations ki layers se banta hai. Training se uske weights badalte hain.
+overfitting kya hai|Jab model training examples par achha kare lekin naye examples par galat ho, use overfitting kehte hain.
+गुरुत्वाकर्षण क्या है|गुरुत्वाकर्षण वह बल है जिससे द्रव्यमान वाली वस्तुएँ एक दूसरे को आकर्षित करती हैं।
+प्रकाश क्या है|प्रकाश विद्युतचुंबकीय विकिरण है। इसका दृश्य भाग हमारी आँखों तक पहुँचता है।
+ध्वनि क्या है|ध्वनि एक तरंग है जो हवा, पानी या ठोस पदार्थ में कंपन से फैलती है।

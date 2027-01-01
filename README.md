@@ -51,46 +51,66 @@ training. Web Practice uses its own topic model. Learning outages leave chat ava
 
 #### Train a personal language model
 
-**Pi Seed v1** is a small experimental byte-level neural language model with
-101,171 trainable parameters. The original checkpoint was trained from random
-initialization on [111 short, hand-written dialogues](pcp/pi_seed.txt) in English,
-Hinglish and Hindi. Run `python scripts/train_pi_seed.py` to rebuild it. The training
-script checks reconstruction of its training examples. This measures memorization,
-not general-purpose reasoning or factual accuracy.
+**Pi Seed v2** is a small experimental byte-level language model trained from
+random initialization. Its core has 1,044,859 trainable parameters. The
+[original dialogues](pcp/pi_seed.txt) and [new material](pcp/pi_seed_v2.txt)
+yield 630 prompt–answer examples including alternate wordings. Rebuild the
+checkpoint with `python scripts/train_pi_seed.py`. The packaged neural network
+reproduced 626 of the 630 training answers in a reconstruction test. This measures
+memorization. It says little about accuracy on new questions.
 
-In **Chat learning**, enable **Train my Pi Seed model**. It starts enabled for the
-owner when chat learning is active. Guests opt in on each device. Each linked
-profile gets its own copy of all network weights. The packaged seed remains
-unchanged. The settings panel shows accepted updates, steps and next-byte loss on
-the last training sample. A lower loss can coexist with worse answers elsewhere.
+Open **Chat learning** and enable **Train my Pi Seed model**. Training starts
+enabled for the owner when chat learning is active. Guests opt in on each device.
+**Pi Seed only** is the initial selection unless you already chose **Auto**.
 
-- **Auto** can serve a saved fact or a matching Pi Seed generation. For Pi Seed
-  the generated prompt/answer pair must match a training fingerprint. Unmatched
-  requests continue through normal chat, which may use external AI providers.
-- **Pi Seed only** runs the neural decoder on the server, without outside AI calls,
-  tools or fact lookup. Try *Explain gravity* or *Namaste*. It can also show new
-  high-confidence generations. Uncertain responses abstain. Outputs can be
-  incorrect. It sees only the current prompt and its own weights.
-- **Restore original weights** deletes personal Pi Seed training across linked
-  devices and keeps preferences and saved facts. Editing or forgetting a saved
-  fact also restores Pi Seed, since there is no chat replay log for selective
-  unlearning. Turning off the switch pauses Pi Seed on the current device.
+- **Pi Seed only** runs on this server without outside AI, web search, tools or
+  saved-fact lookup. It combines neural generation with [local solvers](pcp/local_reasoning.py)
+  for supported forms of algebra, polynomial calculus, successive percentage
+  changes, shortest paths and simple chains of rules. It can compare two known
+  definitions. Results identify the source. Unfamiliar prompts can receive a
+  high-confidence guess or an abstention. Check answers before relying on them.
+- **Auto** can answer with a saved fact, a local solution or a neural reply
+  matching a training fingerprint. Other requests can use external AI.
+- To try a new problem, send `Solve x+y+z=6, 2x-y+z=3, x+2y-z=2` or
+  `Integrate 3x^2 + 2x from 0 to 4`. Try `Compare velocity and acceleration`.
+  For more examples, open **Try a problem or teach an answer** in the panel.
+- In **Pi Seed only**, send `Teach: What is the capital of Navora? | Lumen Bay`
+  or a simple statement such as *The color of Selora is deep violet.* Ask
+  *What is the capital of Navora?* or *What is the color of Selora?* in a fresh
+  chat on a linked device. Lessons are user assertions and can be wrong.
+
+Each profile gets a private copy of the [network](pcp/base_lm.py). It predicts
+bytes using 24 bytes of context and a learned embedding of prompt features.
+On eligible turns, backpropagation updates all layers. A step samples at most
+1,024 positions from the turn and rehearses public examples. Model-generated
+replies train on the prompt alone to avoid reinforcing guesses. User lessons,
+local solutions and eligible completed Auto exchanges can train on answers too.
+The panel displays accepted updates and the last training loss. Updates can be
+skipped for sensitive inputs, tools, files, specialist modes, verification,
+failed optimization, timeouts or storage errors. A lower loss on one sample
+does not guarantee better results elsewhere.
+
+To preserve earlier learning, Pi Seed trains an independent decoder for the
+first eligible answer to each normalized question. These additional weights
+grow with new answers. A matching question can recall the protected answer
+even after later updates. A taught *What is …?* definition also works with
+*Define …* and *… kya hai?*. Other wording may miss the match. Conflicting
+lessons leave a protected answer intact. An existing v1 personal checkpoint
+is kept for replies that still match its training fingerprints. The packaged
+v2 seed also remains available. These safeguards reduce forgetting but cannot
+preserve every generation. Storage and server resources are finite.
+
+**Restore original weights** clears personal Pi Seed weights, v1 snapshots and
+protected answers across linked devices. Preferences and saved facts stay.
+Correcting or forgetting a saved fact resets the shared layers of your private
+model, removes its v1 snapshot and drops protected answers linked to that fact.
+Other protected answers remain. Use the full Pi Seed reset to remove independently
+taught copies. Turning off training pauses Pi Seed on this device.
 
 API clients send `learn_chat: true` and `learn_base: true` on ordinary text calls
-to either chat endpoint. Add `base_only: true` to require Pi Seed. API calls must
-retain the device cookie. The server uses the existing private profile storage.
-There is no training across users or automatic use of old history.
-
-The [decoder](pcp/base_lm.py) learns a 16-byte context and a prompt representation
-from hashed word features. At generation time it repeatedly predicts one byte.
-Accepted new turns update all layers by backpropagation and Adam. The optimizer
-samples at most 1,024 token positions across a turn and rehearses public seed
-examples to limit forgetting. On private model replies only the prompt trains
-the model. Numerical failures and updates that fail to reduce training loss are
-discarded. A completed turn may skip training because of input filters, tools,
-retrieved memories, files, specialist sessions, verification, timeouts or storage
-errors. Longer passages still use the separate fact model described below.
-No external provider's weights are modified.
+to either chat endpoint. Add `base_only: true` to require Pi Seed and keep the
+device cookie. No training is shared across profiles. Old chat history is not
+replayed and no outside model weights are changed.
 
 #### Learn and review facts
 

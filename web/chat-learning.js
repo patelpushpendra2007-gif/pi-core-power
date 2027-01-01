@@ -41,15 +41,15 @@ window.chatLearning = (() => {
       save.textContent = "Save correction";
       save.onclick = () => {
         const value = field.value.trim();
-        if (value && value !== card.value && (!profile?.base?.updates ||
-            confirm("Save this correction? Your Pi Seed model will also return to its original weights on linked devices."))) {
+        if (value && value !== card.value && (!(profile?.base?.updates || profile?.base?.retained) ||
+            confirm("Save this correction? This resets Pi Seed training on linked devices and keeps unrelated protected answers."))) {
           void action("correct",{fact_id:card.id, value});
         }
       };
       const remove = document.createElement("button");
       remove.textContent = "Forget";
       remove.onclick = () => {
-        if (confirm("Forget this fact and restore original Pi Seed weights on linked devices?")) void action("forget",{fact_id:card.id});
+        if (confirm("Forget this fact? This resets Pi Seed training on linked devices and keeps unrelated protected answers.")) void action("forget",{fact_id:card.id});
       };
       actions.append(save,remove);
       item.append(title,field,source,actions);
@@ -78,10 +78,15 @@ window.chatLearning = (() => {
     part("BaseMode").value = baseOnly() ? "only" : "auto";
     const base = profile?.base;
     part("BaseHint").textContent = !baseEnabled() ? "Training and Pi Seed replies are off on this device." :
-      baseOnly() ? "A tiny model for short text. Try “Explain gravity”. Answers can be wrong. No outside AI or fact lookup." :
+      baseOnly() ? "Pi Seed and local solvers run on this server. No external AI. Answers can be wrong." :
       "Pi Seed can answer familiar questions. Other questions go to regular chat. Sensitive topics and tools skip training.";
     part("BaseStats").textContent = base ? base.name + " · " + base.parameters.toLocaleString() +
       " weights · " + base.updates.toLocaleString() + (base.updates === 1 ? " update" : " updates") : "";
+    part("BaseRetention").textContent = !base?.dialogues ? "" :
+      base.dialogues.toLocaleString() + " seed examples · " + base.retained.toLocaleString() + " protected answers" +
+      (base.retained_parameters ? " · " + base.retained_parameters.toLocaleString() + " additional weights" : "") +
+      (base.legacy ? " · v1 preserved" : "");
+    part("LocalExamples").hidden = !baseOnly();
     part("BaseLoss").textContent = base?.updates ? "Last training loss " + base.before.toFixed(3) +
       " → " + base.after.toFixed(3) + " · " + base.steps.toLocaleString() + " total steps" : "";
     const knowledge = profile?.knowledge || {};
@@ -102,8 +107,8 @@ window.chatLearning = (() => {
     part("Teach").hidden = !turns || !active;
     part("Paired").hidden = !profile?.revision;
     for (const button of dialog.querySelectorAll("button:not(#clClose)")) button.disabled = busy;
-    part("Reset").disabled = busy || !(turns || count || base?.updates);
-    part("BaseReset").disabled = busy || !base?.updates;
+    part("Reset").disabled = busy || !(turns || count || base?.updates || base?.retained);
+    part("BaseReset").disabled = busy || !(base?.updates || base?.retained);
     part("FactPrev").disabled = busy || offset === 0;
     part("FactNext").disabled = busy || offset + 10 >= count;
   }
@@ -114,7 +119,7 @@ window.chatLearning = (() => {
     const body = {action, ...extra};
     let refreshFacts = false;
     if (["reset","reset_base","feedback","forget","correct"].includes(action)) body.revision = revision;
-    if (action === "reset_base" && !confirm("Restore original Pi Seed weights on all linked devices? Facts and preferences will stay.")) return;
+    if (action === "reset_base" && !confirm("Erase Pi Seed training and protected answers on all linked devices? Saved facts and preferences will stay.")) return;
     if (action === "reset" && !confirm("Erase saved chat facts, Pi Seed training and preferences on every linked device? Chat history and Web Tutor will stay.")) return;
     if (action === "leave" && !confirm("Unlink this device? Save your private code first to reconnect later.")) return;
     if (action === "join") {
@@ -194,6 +199,10 @@ window.chatLearning = (() => {
     button.type = "button";
     button.className = "chip";
     button.textContent = stats.fact_used ? "Saved fact · Review" : stats.fact_trained ? "Fact learned · Review" :
+      stats.base_source === "lesson" && stats.protected ? "Pi Seed · Lesson saved" :
+      stats.base_source === "retained" ? "Pi Seed · Protected answer" :
+      stats.base_source === "solver" ? "Pi Seed · Local solver" :
+      stats.base_source === "comparison" ? "Pi Seed · Comparison" :
       stats.base_used === false ? "Pi Seed · No confident reply" :
       stats.base_trained ? "Pi Seed · Trained" : stats.base_trained === false ? "Pi Seed · Training skipped" :
       !stats.updated ? "Learning unavailable" :
@@ -211,12 +220,23 @@ window.chatLearning = (() => {
       active = localStorage.getItem(toggleKey()) !== "off";
       factsOn = localStorage.getItem(toggleKey()+"-facts") !== "off";
       baseOn = (localStorage.getItem(toggleKey()+"-base") ?? (state.auth.owner ? "on" : "off")) === "on";
-      only = localStorage.getItem(toggleKey()+"-only") === "on";
+      only = localStorage.getItem(toggleKey()+"-only") !== "off";
     }
     catch { active = false; }
     open.hidden = false;
     open.onclick = show;
     part("BaseReset").onclick = () => action("reset_base");
+    for (const button of dialog.querySelectorAll("[data-local-example]")) {
+      button.onclick = () => {
+        if (!baseOnly()) return;
+        const input = document.getElementById("promptInput");
+        if (input.value.trim() && !confirm("Replace the draft in chat with this example?")) return;
+        dialog.close();
+        input.value = button.dataset.localExample;
+        input.dispatchEvent(new Event("input", {bubbles:true}));
+        input.focus();
+      };
+    }
     part("BaseEnabled").onchange = e => {
       baseOn = e.target.checked;
       try { localStorage.setItem(toggleKey()+"-base",baseOn ? "on" : "off"); }
@@ -268,7 +288,7 @@ window.chatLearning = (() => {
     document.addEventListener("visibilitychange", () => { if (document.hidden) hideCode(); });
     window.addEventListener("storage", e => {
       if (e.key === toggleKey()+"-base") { baseOn = e.newValue === "on"; render(); }
-      if (e.key === toggleKey()+"-only") { only = e.newValue === "on"; render(); }
+      if (e.key === toggleKey()+"-only") { only = e.newValue !== "off"; render(); }
       if (e.key === toggleKey()+"-facts") {
         factsOn = e.newValue !== "off";
         render();
