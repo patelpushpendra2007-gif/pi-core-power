@@ -240,6 +240,18 @@ def test_nested_markdown_in_educational_answer():
     assert not factual.eligible(formatted + "\nThe bank account for the deposit is personal.")
 
 
+def test_numeric_comparisons_and_scientific_terms_keep_their_meaning():
+    raw = (r"Light\ energy → stored energy. Rates can be >300 or <250 and average ~275. "
+           "The particles are short-lived. They do not remain in place. Weather patterns affect "
+           "ecosystem health and water availability.")
+    normalized = factual.passage(raw)
+    assert factual.valid(normalized) and normalized == factual.passage(normalized)
+    assert "greater than 300 or less than 250" in normalized and "≈275" in normalized
+    assert "do not remain" in normalized and "ecosystem health" in normalized
+    for tail in ["<span>markup</span>", "Patient health details.", "Do not save this.", "Weather today."]:
+        assert not factual.eligible(raw + " " + tail)
+
+
 def test_correction_can_expand_one_short_fact_without_losing_its_neighbour():
     small = factual.fact("Photosynthesis", "Sugar production", "user")
     neighbour = factual.fact("Capital of Navora", "Lumen Bay", "user")
