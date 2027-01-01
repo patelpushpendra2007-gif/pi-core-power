@@ -321,6 +321,39 @@ class PCPOrchestrator:
                 latency_ms=_elapsed_ms(start_time), ttft_ms=first_token_ms or _elapsed_ms(start_time),
             )
 
+        # A private fact may answer a direct lookup. Its text is never an
+        # instruction to the general model, a tool, or a specialist agent.
+        fact_turn = (chat_learner is not None and chat_learner.learn_facts and not attachments
+                     and not project_id and not skill and mode in {"balanced", "deep", "critical"}
+                     and not self.router.is_critical_query(user_text)
+                     and not any(item.category == "ctf" for item in active_skills))
+        if fact_turn and not force_verify:
+            learned = await chat_learner.lookup(user_text)
+            if learned:
+                card, report = learned
+                source = {
+                    "user": "Saved from your message · unverified",
+                    "corrected": "Your correction · unverified",
+                    "cited": "Saved from a reply with supporting source text",
+                    "ai": "AI agreement · unverified",
+                }[card["source"]]
+                if lang_info.code == "hinglish":
+                    source = {
+                        "user": "Tumhare message se · verify nahi hua",
+                        "corrected": "Tumhara correction · verify nahi hua",
+                        "cited": "Pichhle jawab aur source mein mila",
+                        "ai": "AI ke jawaab mile · verify nahi hua",
+                    }[card["source"]]
+                answer = f"**{card['value']}**\n\n{card['topic']} · {source}"
+                verdict = self.safety.check_output(answer, lang_code=lang_info.code)
+                if verdict.allowed:
+                    await emit_token(answer)
+                    return PCPResponse(
+                        answer=answer, session_id=session_id, language=lang_info, safety=verdict,
+                        provider_used="private-facts", model_used="PCP Fact LM v1", chat_learning=report,
+                        latency_ms=_elapsed_ms(start_time), ttft_ms=first_token_ms or _elapsed_ms(start_time),
+                    )
+
         # 3. Route, retrieve memory, and prefetch research evidence concurrently.
         is_fast_path = mode == "critical" or self.router.is_critical_query(user_text)
         if is_fast_path:
@@ -590,7 +623,10 @@ class PCPOrchestrator:
                 and provider_used != "unconfigured"
                 and not draft_answer.startswith(("LLM API request failed:", "The agent stopped before it finished:",
                                                  "Multi-agent plan prepared, but no cloud LLM"))):
-            chat_learning = await chat_learner.finish()
+            chat_learning = await chat_learner.finish(
+                text=user_text if fact_turn and not pending_proposals and not saved_memories else "",
+                answer=draft_answer, sources=sources, brain=self.brain,
+            )
         return PCPResponse(
             answer=draft_answer,
             chat_learning=chat_learning,

@@ -5,9 +5,45 @@ window.chatLearning = (() => {
   const part = name => document.getElementById("cl" + name);
   const toggleKey = () => "pcp-chat-learning-" + (state.auth.owner ? "owner" : "guest");
   let active = false;
+  let factsOn = false;
+  let offset = 0;
   let busy = false;
   let profile = null;
   let view = 0;
+
+  function renderFacts(cards) {
+    const list = part("FactList");
+    list.replaceChildren();
+    const sources = {user:"You · unverified", corrected:"Your correction", ai:"AI agreement · unverified",
+      cited:"AI reply with supporting source text"};
+    for (const card of cards) {
+      const item = document.createElement("li");
+      const title = document.createElement("strong");
+      title.textContent = card.topic;
+      const source = document.createElement("small");
+      source.textContent = sources[card.source] + " · " + card.date;
+      const field = document.createElement("input");
+      field.setAttribute("aria-label", "Value for " + card.topic);
+      field.maxLength = 96;
+      field.value = card.value;
+      const actions = document.createElement("div");
+      actions.className = "cl-buttons";
+      const save = document.createElement("button");
+      save.textContent = "Save correction";
+      save.onclick = () => {
+        const value = field.value.trim();
+        if (value && value !== card.value) void action("correct",{fact_id:card.id, value});
+      };
+      const remove = document.createElement("button");
+      remove.textContent = "Forget";
+      remove.onclick = () => {
+        if (confirm("Forget this fact and retrain the model on linked devices?")) void action("forget",{fact_id:card.id});
+      };
+      actions.append(save,remove);
+      item.append(title,field,source,actions);
+      list.appendChild(item);
+    }
+  }
 
   function hideCode() {
     part("Code").hidden = true;
@@ -22,6 +58,16 @@ window.chatLearning = (() => {
     if (profile?.followup_language) preferences.push(profile.followup_language + " follow-ups");
     open.textContent = active ? "Chat learning · On" : "Chat learning · Off";
     part("Enabled").checked = active;
+    part("FactsEnabled").checked = active && factsOn;
+    part("FactsEnabled").disabled = !active;
+    const knowledge = profile?.knowledge || {};
+    const count = knowledge.count || 0;
+    part("FactSummary").textContent = count + (count === 1 ? " saved fact" : " saved facts");
+    part("FactStats").textContent = count
+      ? "PCP Fact LM v1 · " + knowledge.parameters.toLocaleString() + " weights · Revision " + knowledge.version
+      : "Teach a short statement, then ask about it in a new session.";
+    part("FactPages").hidden = count <= 10;
+    part("FactPage").textContent = (1 + Math.floor(offset / 10)) + " / " + Math.ceil(count / 10);
     part("Turns").textContent = profile ? turns.toLocaleString() : "–";
     part("Weights").textContent = profile ? profile.parameters.toLocaleString() : "–";
     part("Feedback").textContent = profile ? profile.feedback.toLocaleString() : "–";
@@ -31,15 +77,18 @@ window.chatLearning = (() => {
     part("Teach").hidden = !turns || !active;
     part("Paired").hidden = !profile?.revision;
     for (const button of dialog.querySelectorAll("button:not(#clClose)")) button.disabled = busy;
-    part("Reset").disabled = busy || !turns;
+    part("Reset").disabled = busy || !(turns || count);
+    part("FactPrev").disabled = busy || offset === 0;
+    part("FactNext").disabled = busy || offset + 10 >= count;
   }
 
   async function action(action, extra = {}) {
     if (busy) return;
     const revision = profile?.revision;
     const body = {action, ...extra};
-    if (["reset","feedback"].includes(action)) body.revision = revision;
-    if (action === "reset" && !confirm("Reset chat preferences on every linked device? Chat history and Web Tutor will stay as they are.")) return;
+    let refreshFacts = false;
+    if (["reset","feedback","forget","correct"].includes(action)) body.revision = revision;
+    if (action === "reset" && !confirm("Erase all saved chat facts and preference weights on every linked device? Chat history and Web Tutor will stay as they are.")) return;
     if (action === "leave" && !confirm("Unlink this device? Save your private code first to reconnect later.")) return;
     if (action === "join") {
       body.code = part("Input").value.trim();
@@ -51,7 +100,7 @@ window.chatLearning = (() => {
     }
     const current = view;
     busy = true;
-    part("Notice").textContent = "";
+    if (action !== "facts") part("Notice").textContent = "";
     render();
     try {
       const response = await fetch("/api/chat/learning", {
@@ -75,16 +124,31 @@ window.chatLearning = (() => {
       }
       if (action !== "status") hideCode();
       if (action !== "status" || profile?.revision === revision || !profile) profile = result;
-      part("Notice").textContent = ({
+      refreshFacts = action !== "facts";
+      if (action === "facts") {
+        offset = body.offset;
+        if (current === view && dialog.open && part("Facts").open) renderFacts(result.facts || []);
+      } else if (["reset","join","leave","correct","forget"].includes(action)) {
+        renderFacts([]);
+        offset = 0;
+      }
+      if (action !== "facts") part("Notice").textContent = ({
         feedback:"Preference updated.", reset:"Chat model reset.", join:"Connected to your chat profile.",
-        leave:"Unlinked. Your next enabled chat will start a fresh profile."
+        leave:"Unlinked. Your next enabled chat will start a fresh profile.",
+        correct:"Fact corrected and weights retrained.", forget:"Fact removed and model updated."
       })[action] || "";
     } catch {
       part("Notice").textContent = "Could not reach chat learning. Refresh to retry.";
     } finally {
       busy = false;
       render();
+      if (refreshFacts && dialog.open && part("Facts").open) loadFacts();
     }
+  }
+
+  function loadFacts(start = offset) {
+    if (!profile?.knowledge?.count) { renderFacts([]); return; }
+    void action("facts",{offset:start});
   }
 
   function show() {
@@ -94,25 +158,45 @@ window.chatLearning = (() => {
   }
 
   function record(row, stats) {
-    if (stats.updated) {
+    if (stats.updated || stats.fact_used) {
       profile = stats;
       render();
+      if (dialog.open && part("Facts").open) loadFacts(0);
     }
     const button = document.createElement("button");
     button.type = "button";
     button.className = "chip";
-    button.textContent = !stats.updated ? "Learning unavailable" :
+    button.textContent = stats.fact_used ? "Saved fact · Review" : stats.fact_trained ? "Fact learned · Review" :
+      !stats.updated ? "Learning unavailable" :
       stats.applied?.length ? "Adapted · " + stats.applied.join(" · ") : "Chat learning · " + stats.turns;
-    button.onclick = show;
+    button.onclick = () => {
+      show();
+      if (stats.fact_used || stats.fact_trained) part("Facts").open = true;
+    };
     row.querySelector(".meta-bar")?.appendChild(button);
   }
 
   function bind() {
     if (!state.auth.chat_learning) return;
-    try { active = localStorage.getItem(toggleKey()) !== "off"; }
+    try {
+      active = localStorage.getItem(toggleKey()) !== "off";
+      factsOn = localStorage.getItem(toggleKey()+"-facts") !== "off";
+    }
     catch { active = false; }
     open.hidden = false;
     open.onclick = show;
+    part("FactsEnabled").onchange = e => {
+      factsOn = e.target.checked;
+      try { localStorage.setItem(toggleKey()+"-facts",factsOn ? "on" : "off"); }
+      catch { part("Notice").textContent = "This setting lasts only until you reload."; }
+      render();
+    };
+    part("Facts").ontoggle = () => {
+      if (part("Facts").open) loadFacts(0);
+      else { offset = 0; renderFacts([]); }
+    };
+    part("FactPrev").onclick = () => loadFacts(offset - 10);
+    part("FactNext").onclick = () => loadFacts(offset + 10);
     part("Enabled").onchange = e => {
       active = e.target.checked;
       try { localStorage.setItem(toggleKey(), active ? "on" : "off"); }
@@ -130,10 +214,19 @@ window.chatLearning = (() => {
     part("Leave").onclick = () => action("leave");
     part("Input").onkeydown = e => { if (e.key === "Enter") part("Join").click(); };
     part("Pair").ontoggle = () => { if (!part("Pair").open) hideCode(); };
-    dialog.addEventListener("close", () => { view++; hideCode(); });
+    dialog.addEventListener("close", () => {
+      view++;
+      hideCode();
+      part("Facts").open = false;
+      renderFacts([]);
+      if (profile) delete profile.facts;
+    });
     document.addEventListener("visibilitychange", () => { if (document.hidden) hideCode(); });
     window.addEventListener("storage", e => {
-      if (e.key === toggleKey()) {
+      if (e.key === toggleKey()+"-facts") {
+        factsOn = e.newValue !== "off";
+        render();
+      } else if (e.key === toggleKey()) {
         active = e.newValue !== "off";
         render();
       }
@@ -141,5 +234,5 @@ window.chatLearning = (() => {
     render();
   }
 
-  return {bind, record, enabled:() => active};
+  return {bind, record, enabled:() => active, factsEnabled:() => active && factsOn};
 })();
