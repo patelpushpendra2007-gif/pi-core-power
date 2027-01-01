@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pcp.api.security import same_origin
 from pcp.chat_learning import ChatLearner, blank, stats
+from pcp.factual import page
 from pcp.core.access import current_access
 from pcp.tutor.storage import Collision, LocalStore, PrivateBlobStore
 
@@ -28,7 +29,10 @@ class ChatStore(PrivateBlobStore):
 
 class Control(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["status", "feedback", "reset", "code", "join", "leave"]
+    action: Literal["status", "feedback", "reset", "code", "join", "leave", "facts", "correct", "forget"]
+    fact_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{24}$")
+    value: str | None = Field(default=None, min_length=1, max_length=96)
+    offset: int = Field(default=0, ge=0)
     label: Literal["short", "detailed", "simple", "example", "steps", "bullets", "formal", "friendly"] | None = None
     revision: int | None = Field(default=None, ge=0)
     code: str = Field(default="", max_length=32)
@@ -58,7 +62,9 @@ def for_chat(request, req, policy):
     if not CODE.fullmatch(code):
         code = secrets.token_urlsafe(24)
         cookie = dict(key=name, value=code, max_age=365 * 86400, **cookie_options(policy))
-    return learner(store, code), cookie
+    model = learner(store, code)
+    model.learn_facts = req.learn_facts
+    return model, cookie
 
 
 def install_chat_learning(app, engine, policy):
@@ -107,7 +113,13 @@ def install_chat_learning(app, engine, policy):
                 current = await model.load()
                 if not model.revision and req.action != "status":
                     raise HTTPException(404, "No saved profile. Check your code or send a message first.")
-                if req.action in {"feedback", "reset"}:
+                if req.action == "facts":
+                    current["facts"] = page(model.model.get("knowledge", {}), req.offset)
+                elif req.action in {"correct", "forget"}:
+                    if req.revision is None or not req.fact_id or (req.action == "correct" and not req.value):
+                        raise HTTPException(422, "Choose a fact from the current profile.")
+                    current = await model.commit(req.action, expected=req.revision, fact_id=req.fact_id, value=req.value)
+                elif req.action in {"feedback", "reset"}:
                     if req.revision is None or (req.action == "feedback" and not req.label):
                         raise HTTPException(422, "Choose a preference on the current profile.")
                     current = await model.commit(req.action, req.label, req.revision)
@@ -116,6 +128,8 @@ def install_chat_learning(app, engine, policy):
         except Collision:
             raise HTTPException(409, "Another chat updated this profile. Refresh and try again.") from None
         except ValueError:
+            if req.action in {"correct", "forget"}:
+                raise HTTPException(422, "Check the fact. Use a short, non-sensitive value.") from None
             raise HTTPException(422, "No chat to rate yet.") from None
         except Exception:
             raise HTTPException(503, "Learning is temporarily unavailable.") from None

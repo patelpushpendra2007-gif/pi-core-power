@@ -7,6 +7,7 @@ import math
 import re
 from copy import deepcopy
 
+from pcp import factual
 from pcp.core.language import SUPPORTED_LANGUAGES
 from pcp.tutor.storage import Collision, encode
 
@@ -154,6 +155,7 @@ def stats(model, revision):
         "parameters": sum(len(column) for matrix in model["weights"].values() for column in matrix.values()),
         "preferences": [COPY[label][0] for label in choices(model, model["last"]).values()],
         "followup_language": SUPPORTED_LANGUAGES[language].name if language else None,
+        "knowledge": factual.summary(model.get("knowledge", {})),
     }
 
 
@@ -169,6 +171,8 @@ class ChatLearner:
         self.language = None
         self.features = []
         self.targets = {}
+        self.learn_facts = False
+        self.additions = []
 
     async def load(self):
         async with asyncio.timeout(6):
@@ -176,9 +180,21 @@ class ChatLearner:
         self.model = data if self.revision else blank()
         return stats(self.model, self.revision)
 
-    async def guide(self, text, intent, language, style, *, allow_language=False):
+    async def lookup(self, text):
+        if not self.learn_facts or not factual.eligible(text) or not factual.is_question(text):
+            return None
         try:
             await self.load()
+            card = factual.recall(self.model.get("knowledge", {}), text)
+            if card:
+                return card, {**stats(self.model, self.revision), "fact_used": card["source"], "applied": []}
+        except Exception:
+            return None
+
+    async def guide(self, text, intent, language, style, *, allow_language=False):
+        try:
+            if self.model is None:
+                await self.load()
         except Exception:
             return ""
         if allow_language and FOLLOWUP.fullmatch(text) and style == "normal":
@@ -194,7 +210,7 @@ class ChatLearner:
         return ("Optional presentation preferences for the final reply only. The current request, language, "
                 "safety and accuracy always take priority. " + " ".join(COPY[label][1] for label in self.applied))
 
-    async def commit(self, action="turn", label=None, expected=None):
+    async def commit(self, action="turn", label=None, expected=None, *, fact_id=None, value=None):
         """Merge concurrent turns against the latest weights. A reset fences out stale turns."""
         if self.model is None:
             await self.load()
@@ -205,6 +221,10 @@ class ChatLearner:
             new = deepcopy(self.model)
             if action == "reset":
                 new = blank(generation + 1)
+            elif action in {"forget", "correct"}:
+                change = {"remove": fact_id} if action == "forget" else {"edit": (fact_id, value)}
+                new["knowledge"] = await asyncio.to_thread(factual.update, new.get("knowledge", {}), **change)
+                new["generation"] += 1
             elif action == "feedback":
                 if not new["last"]:
                     raise ValueError("No chat to rate yet.")
@@ -212,6 +232,9 @@ class ChatLearner:
                 train(new, new["last"], {axis: label}, feedback=True)
             else:
                 train(new, self.features, self.targets)
+                if self.additions:
+                    new["knowledge"] = await asyncio.to_thread(
+                        factual.update, new.get("knowledge", {}), self.additions)
             try:
                 await self.store.write(self.profile, self.revision, encode(new))
             except Collision:
@@ -222,16 +245,20 @@ class ChatLearner:
             return stats(new, self.revision)
         raise Collision
 
-    async def finish(self):
+    async def finish(self, *, text="", answer="", sources=(), brain=None):
         result = {"updated": False, "applied": [COPY[v][0] for v in self.applied]}
         if self.language:
             result["applied"].append(SUPPORTED_LANGUAGES[self.language].name)
         if self.model is None or not self.features:
             return result
         try:
+            if self.learn_facts and text and brain:
+                self.additions = await factual.extract(text, answer, sources, brain)
+            before = factual.summary(self.model.get("knowledge", {}))
             async with asyncio.timeout(9):
                 result.update(await self.commit())
                 result["updated"] = True
+                result["fact_trained"] = bool(self.additions and result["knowledge"]["version"] > before["version"])
         except Exception:
             # Training outages must never fail or replace a successful answer.
             pass

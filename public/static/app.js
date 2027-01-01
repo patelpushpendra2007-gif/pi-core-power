@@ -1525,6 +1525,7 @@ async function sendMessage() {
     extended_thinking: el("extendedThinkingToggle").checked,
     response_style: el("responseStyleSelect").value,
     learn_chat: window.chatLearning?.enabled() || false,
+    learn_facts: window.chatLearning?.factsEnabled() || false,
     project_id: state.activeProjectId || null,
     attachments: [...state.attachments],
   };

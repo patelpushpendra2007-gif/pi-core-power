@@ -37,10 +37,10 @@ The panel shows training updates, parameter count and corrections. Parameter
 count measures model size. It can stay constant as weight values change.
 
 - **Learn from my chats** pauses learning and personalization on this device.
-- **Sync chat preferences** shows a private pairing code after the first update.
+- **Sync chat learning** shows a private pairing code after the first update.
   Use **Connect** on another device. Switching profiles keeps each profile separate.
   Use a chat code here, and a Web Tutor code for Web Practice.
-- **Reset chat model** clears these weights on linked devices. **Unlink this device**
+- **Reset chat model** clears the facts and both models on linked devices. **Unlink this device**
   removes its cookie. Save the code privately if you plan to reconnect.
 
 Chat learning uses local SQLite in development and private Blob storage on Vercel.
@@ -48,6 +48,36 @@ API clients opt in with `learn_chat: true` on `/api/chat` or `/api/chat/stream`
 and retain the device cookie across requests. Paused chats, urgent or refused
 requests, clarifications, failed provider calls and specialist CTF sessions skip
 training. Web Practice uses its own topic model. Learning outages leave chat available.
+
+#### Learn and review facts
+
+**Learn facts automatically** is on by default for Web Studio users with chat learning
+enabled. It applies to new ordinary text conversations. Use sample data and keep private
+information out of chat. API clients also set `learn_facts: true` to enable this option.
+
+Try the fictional statement *The capital of Navora is Lumen Bay.* Open a new session
+and ask *Navora ki rajdhani kya hai?* A matching reply displays **PCP Fact LM v1**.
+Open **Chat learning → Saved facts** to inspect the topic, answer, origin and date.
+**Save correction** retrains the affected weights. **Forget** removes the example and
+rebuilds the affected model on all linked devices. This leaves normal chat history alone.
+Use **Force Web Cross-Check Verification** to bypass direct recall.
+
+The app looks for short stable assertions. For other eligible messages it may make an
+additional provider call using the current text, which can add cost and latency.
+For direct questions the second pass has no access to the first answer. A proposed
+value must occur in that answer and match the question topic. AI agreement can repeat
+the same mistake. Saved claims are labeled by origin, and user corrections take priority.
+Ambiguous, sensitive, tool-oriented, attachment and project turns can be skipped.
+
+The private [character language model](pcp/fact_model.py) learns to generate the answer
+from topic terms, the previous character and position. It uses a trainable embedding
+layer, tanh activations and softmax outputs trained with cross-entropy and Adam. Related
+training work is bounded by fitting independent blocks of up to eight facts. Each new
+block can grow the profile. The server tests free generation against every reference
+in a changed block before saving the weights and examples together. At inference, the
+topic must match and the entire generated answer must agree with the saved value.
+Otherwise ordinary chat handles the question. This model handles short answers of up
+to 96 characters. Provider language models are not fine-tuned by this feature.
 
 ### Practice web fundamentals
 

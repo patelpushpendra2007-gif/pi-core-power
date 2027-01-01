@@ -156,8 +156,8 @@
             <h2>Welcome to Pi Core Power 6.1</h2>
             <p>
               Ask in <strong>Hindi, Hinglish, English, or 25+ languages</strong>.
-              Manage your reply preferences in <strong>Chat learning</strong>.
-              Saving personal facts to Memory Vault requires your permission.
+              <strong>Chat learning</strong> can save short facts and learn your reply preferences
+              on the server. Review or switch it off above. Keep private details out of chat.
             </p>
             <div class="hero-status-line">
               <span class="hero-status-mark"></span>
@@ -279,8 +279,7 @@
       <button id="clClose" type="button" aria-label="Close chat learning">×</button>
     </header>
     <label class="cl-switch"><input type="checkbox" id="clEnabled"> Learn from my chats</label>
-    <p id="clDescription">Your personal model learns how you like replies across sessions.
-      It saves preference weights on the server. Chat history is separate.</p>
+    <p id="clDescription">Your profile saves reply preferences across sessions. Chat history is separate.</p>
     <section class="cl-card" aria-label="Personal model">
       <div class="cl-counts">
         <span><strong id="clTurns">–</strong> Chat updates</span>
@@ -288,6 +287,19 @@
         <span><strong id="clFeedback">–</strong> Corrections</span>
       </div>
       <p id="clLearned" role="status"></p>
+    </section>
+    <section class="cl-knowledge" aria-label="Factual learning">
+      <label class="cl-switch"><input type="checkbox" id="clFactsEnabled"> Learn facts automatically</label>
+      <p>Save short facts and train a private text model on the server. AI agreement can be wrong.
+        Leave out sensitive information. Pause to stop saving and using facts here.</p>
+      <details id="clFacts">
+        <summary id="clFactSummary">Saved facts</summary>
+        <p id="clFactStats"></p>
+        <ul id="clFactList"></ul>
+        <div class="cl-buttons" id="clFactPages" hidden>
+          <button id="clFactPrev">Previous</button><span id="clFactPage"></span><button id="clFactNext">Next</button>
+        </div>
+      </details>
     </section>
     <div id="clTeach" hidden>
       <h3>For replies like the last one</h3>
@@ -298,8 +310,9 @@
       </div>
     </div>
     <details id="clPair">
-      <summary>Sync chat preferences</summary>
-      <p>Pair with a private chat code. This code is separate from Web Tutor. Anyone with it can change or reset your preferences.</p>
+      <summary>Sync chat learning</summary>
+      <p>Keep the chat code private. Anyone with it can read, change or reset your facts and preferences.
+        Web Tutor uses a separate code.</p>
       <div class="cl-buttons" id="clPaired" hidden>
         <button id="clShow">Show code</button><button id="clLeave">Unlink this device</button>
       </div>
