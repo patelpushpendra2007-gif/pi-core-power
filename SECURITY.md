@@ -14,13 +14,14 @@ happened, and which version you used.
   profile contains numeric weights, counters and a small set of categories such as
   language, task type and intent. Preferences produce only fixed presentation
   hints. No preference can grant tool access or change permissions.
-- With **Learn facts automatically** enabled, the profile also holds short extracted
-  topic and value text, source category, date and trained character-model weights.
-  It can include parts of user messages and AI answers. Filters may miss sensitive
+- With **Learn facts automatically** enabled, the profile also holds extracted topics,
+  source category, date, neural weights and plain text. This can include entire
+  educational notes and AI explanations. Filters may miss sensitive
   details. Keep private data out of chat and review saved facts. Normal chat history,
   provider processing and Memory Vault are separate. A matching fact is displayed
   with attribution. It is never added to a system prompt, sent to a tool or used as
-  authorization. AI agreement does not establish factual correctness.
+  authorization. Agreement on terms or an answer does not establish factual correctness.
+  A separate model call may see the current message for classification or term checks.
 - The chat pairing code gives access to these preferences and facts and allows changes and
   reset. Keep the code private. It grants no chat history, Web Tutor or owner access.
   The site uses an HttpOnly cookie scoped to `/api/chat`. Anyone sharing the browser

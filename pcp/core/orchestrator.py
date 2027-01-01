@@ -336,6 +336,7 @@ class PCPOrchestrator:
                     "corrected": "Your correction · unverified",
                     "cited": "Saved from a reply with supporting source text",
                     "ai": "AI agreement · unverified",
+                    "explanation": "Saved AI explanation · unverified",
                 }[card["source"]]
                 if lang_info.code == "hinglish":
                     source = {
@@ -343,14 +344,18 @@ class PCPOrchestrator:
                         "corrected": "Tumhara correction · verify nahi hua",
                         "cited": "Pichhle jawab aur source mein mila",
                         "ai": "AI ke jawaab mile · verify nahi hua",
+                        "explanation": "AI ka pichhla explanation · verify nahi hua",
                     }[card["source"]]
-                answer = f"**{card['value']}**\n\n{card['topic']} · {source}"
+                value = card["value"]
+                if len(value) <= 128 and "\n" not in value:
+                    value = f"**{value}**"
+                answer = f"{value}\n\n{card['topic']} · {source}"
                 verdict = self.safety.check_output(answer, lang_code=lang_info.code)
                 if verdict.allowed:
                     await emit_token(answer)
                     return PCPResponse(
                         answer=answer, session_id=session_id, language=lang_info, safety=verdict,
-                        provider_used="private-facts", model_used="PCP Fact LM v1", chat_learning=report,
+                        provider_used="private-facts", model_used=card["model"], chat_learning=report,
                         latency_ms=_elapsed_ms(start_time), ttft_ms=first_token_ms or _elapsed_ms(start_time),
                     )
 

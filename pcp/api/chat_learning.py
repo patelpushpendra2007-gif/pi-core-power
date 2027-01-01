@@ -18,6 +18,8 @@ from pcp.core.access import current_access
 from pcp.tutor.storage import Collision, LocalStore, PrivateBlobStore
 
 PATH = "/api/chat/learning"
+OWNER_MESSAGE = 200_000
+GUEST_MESSAGE = 20_000
 CODE = re.compile(r"[A-Za-z0-9_-]{32}")
 
 
@@ -31,7 +33,7 @@ class Control(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["status", "feedback", "reset", "code", "join", "leave", "facts", "correct", "forget"]
     fact_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{24}$")
-    value: str | None = Field(default=None, min_length=1, max_length=96)
+    value: str | None = Field(default=None, min_length=1, max_length=OWNER_MESSAGE)
     offset: int = Field(default=0, ge=0)
     label: Literal["short", "detailed", "simple", "example", "steps", "bullets", "formal", "friendly"] | None = None
     revision: int | None = Field(default=None, ge=0)
@@ -82,14 +84,18 @@ def install_chat_learning(app, engine, policy):
         if not policy.limiter.allow("chat-settings:" + client, 40, 60):
             raise HTTPException(429, "Try again in a minute.")
         raw = bytearray()
+        # Share the normal message budget; allow escaped Unicode and JSON framing.
+        message_limit = OWNER_MESSAGE if current_access().owner else GUEST_MESSAGE
         async for chunk in request.stream():
-            if len(raw) + len(chunk) > 1024:
-                raise HTTPException(413, "Invalid learning request.")
+            if len(raw) + len(chunk) > 12 * message_limit + 1024:
+                raise HTTPException(413, "Correction exceeds the chat request size.")
             raw.extend(chunk)
         try:
             req = Control.model_validate_json(raw)
         except ValidationError:
             raise HTTPException(422, "Invalid learning request.") from None
+        if req.value and len(req.value) > message_limit:
+            raise HTTPException(413, "Correction exceeds the chat message size.")
         name = cookie_name()
         if req.action == "leave":
             res = JSONResponse(stats(blank(), 0))
@@ -129,7 +135,7 @@ def install_chat_learning(app, engine, policy):
             raise HTTPException(409, "Another chat updated this profile. Refresh and try again.") from None
         except ValueError:
             if req.action in {"correct", "forget"}:
-                raise HTTPException(422, "Check the fact. Use a short, non-sensitive value.") from None
+                raise HTTPException(422, "Check the fact. Use non-sensitive plain text.") from None
             raise HTTPException(422, "No chat to rate yet.") from None
         except Exception:
             raise HTTPException(503, "Learning is temporarily unavailable.") from None

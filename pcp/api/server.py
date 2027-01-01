@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from pcp import __app_name__, __version__
-from pcp.api.chat_learning import for_chat, install_chat_learning
+from pcp.api.chat_learning import GUEST_MESSAGE, OWNER_MESSAGE, for_chat, install_chat_learning
 from pcp.api.security import OWNER_COOKIE, SESSION_SECONDS, AccessPolicy, SecurityMiddleware, cookie_header
 from pcp.api.tutor_sync import install_sync
 from pcp.core.access import current_access
@@ -29,7 +29,7 @@ from pcp.core.types import Attachment, PCPResponse, TutorHint
 
 
 class ChatRequest(BaseModel):
-    message: str = Field(max_length=200_000)
+    message: str = Field(max_length=OWNER_MESSAGE)
     practice_choices: str | None = Field(default=None, max_length=10, pattern=r"^[ABC]{10}$")
     tutor_hint: TutorHint | None = None
     learn_topics: bool = False
@@ -138,7 +138,7 @@ def _scope_chat(req: ChatRequest) -> ChatRequest:
         return req
     if req.attachments or req.project_id:
         raise HTTPException(status_code=403, detail="Attachments and projects are only available to the owner.")
-    if len(req.message) > 20_000:
+    if len(req.message) > GUEST_MESSAGE:
         raise HTTPException(status_code=413, detail="Visitors can send up to 20,000 characters in a message.")
     guest = f"guest:{access.guest_id}"
     return req.model_copy(update={"user_id": guest, "session_id": f"{guest}:{req.session_id[:64]}"})

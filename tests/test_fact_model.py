@@ -149,3 +149,124 @@ async def test_concurrent_delete_blocks_stale_reinsertion(tmp_path):
     with pytest.raises(Collision):
         await a.commit()
     assert (await a.load())["knowledge"]["count"] == 0
+
+
+PASSAGE = (
+    "Sunlight supplies energy for photosynthesis. The green pigment chlorophyll absorbs light "
+    "and transfers energy through a series of reactions within chloroplasts.\n\n"
+    "Plants combine carbon dioxide and water to make sugars. Oxygen enters the atmosphere."
+)
+
+
+@pytest.mark.parametrize("size", [97, 128, 129, 4095, 4096, 4097, 19999])
+def test_passage_decoder_boundaries_and_damage(size):
+    value = (("A river flows west. " * size)[:size-1] + "र")
+    net = json.loads(json.dumps(fact_model.fit([("river", value)])))
+    assert value not in json.dumps(net)
+    assert fact_model.generate(net, "river") == value
+    assert fact_model.generate(net, "other") is None
+    if net.get("model") == fact_model.PASSAGE:
+        last = net["topics"]["river"][-1]
+        assert last["steps"] > 1
+        last["output"] = base64.b64encode(bytes(len(base64.b64decode(last["output"])))).decode()
+        assert fact_model.generate(net, "river") is None
+
+
+def test_legacy_short_model_and_long_document_are_independent():
+    short = factual.fact("Capital of Navora", "Lumen Bay", "user")
+    detail = factual.fact("Photosynthesis", PASSAGE, "user")
+    old = factual.update({}, [short])
+    mixed = factual.update(old, [detail])
+    assert mixed["blocks"][0] is old["blocks"][0]
+    assert factual.recall(mixed, QUERY)["value"] == "Lumen Bay"
+    assert factual.recall(mixed, "Explain photosynthesis.")["value"] == PASSAGE
+    changed = factual.update(mixed, edit=(detail["id"], PASSAGE.replace("sugars", "glucose")))
+    before, after = (book["blocks"][1]["net"]["topics"]["photosynthesis"][0] for book in (mixed, changed))
+    assert before["embedding"] != after["embedding"] and before["output"] != after["output"]
+    assert factual.recall(changed, "Photosynthesis detail mein samjhao")["value"].endswith(
+        "glucose. Oxygen enters the atmosphere.")
+    assert factual.update(changed, remove=detail["id"])["blocks"] == old["blocks"]
+
+
+async def test_passage_extraction_and_exclusions(orchestrator):
+    provider = FakeLLMProvider("gemini", json_responder=lambda *_: {"topic": "photosynthesis"})
+    brain = orchestrator.brain
+    brain.register_provider("gemini", provider)
+    for statement in [PASSAGE, "Photosynthesis: " + PASSAGE, "Photosynthesis is " + PASSAGE]:
+        result = await factual.extract(statement, "", [], brain)
+        assert result[0]["topic"].lower() == "photosynthesis"
+        assert result[0]["value"] == PASSAGE
+    assert len(provider.calls) == 1
+    assert not await factual.extract("Photosynthesis: " + PASSAGE + "\nMy password is private.", "", [], brain)
+    assert not await factual.extract("Photosynthesis: " + PASSAGE + "\nhttps://example.org", "", [], brain)
+    assert len(provider.calls) == 1
+
+
+async def test_ai_explanation_requires_agreement_without_sending_answer(orchestrator):
+    question = "Explain photosynthesis in detail."
+    provider = FakeLLMProvider("gemini", json_responder=lambda *_: {"terms": ["water", "sunlight", "oxygen"]})
+    brain = orchestrator.brain
+    brain.register_provider("gemini", provider)
+    rows = await factual.extract(question, PASSAGE, [], brain)
+    assert rows[0]["source"] == "explanation" and rows[0]["value"] == PASSAGE
+    assert "chloroplasts" not in json.dumps(provider.calls[-1]["messages"])
+    assert not await factual.extract(question, PASSAGE + "\nMy address is private.", [], brain)
+    provider.json_responder = lambda *_: {"terms": ["water", "water", "photosynthesis", "clouds"]}
+    assert not await factual.extract(question, PASSAGE, [], brain)
+    assert not await factual.extract(question, "Unknown.", [], brain)
+
+
+def test_scientific_prose_preserves_formulas_and_rejects_code_or_private_data():
+    note = (PASSAGE + "\n\n### Key points\nPhotosystem I does not absorb all light. "
+            r"$C_6H_{12}O_6$ and $H_2O$" + "\n\x60\x60\x60\nLight + CO₂ → O₂\n\x60\x60\x60")
+    text = factual.passage(note)
+    assert "C6H12O6 and H2O" in text and "Light + CO2 → O2" in text
+    assert factual.valid(text) and factual.passage(text) == text
+    for tail in ["\napi key abc", "\n\x60\x60\x60python\nprint(1)\n\x60\x60\x60", "\nDo not store this.",
+                 "\nTheir phone number is confidential.", "\nhttps://example.org"]:
+        assert not factual.eligible(note + tail)
+
+
+def test_correction_can_expand_one_short_fact_without_losing_its_neighbour():
+    small = factual.fact("Photosynthesis", "Sugar production", "user")
+    neighbour = factual.fact("Capital of Navora", "Lumen Bay", "user")
+    initial = factual.update({}, [small, neighbour])
+    expanded = factual.update(initial, edit=(small["id"], PASSAGE))
+    assert len(expanded["blocks"]) == 2
+    assert factual.recall(expanded, QUERY)["value"] == "Lumen Bay"
+    assert factual.recall(expanded, "Explain photosynthesis.")["value"] == PASSAGE
+    assert factual.recall(initial, "What is photosynthesis?")["value"] == "Sugar production"
+
+
+def test_detailed_ai_answer_is_learned_and_recalled(studio):
+    app, provider = studio
+    provider.text_responder = lambda *_: PASSAGE
+    provider.json_responder = lambda *_: {"terms": ["oxygen", "water", "chlorophyll"]}
+    a = browser(app)
+    reply = ask(a, "Explain photosynthesis in detail.", session_id="science")
+    assert reply["chat_learning"]["fact_trained"]
+    provider.calls.clear()
+    response = ask(a, "Photosynthesis detail mein samjhao", session_id="other", stream=True)
+    assert response["model_used"] == fact_model.PASSAGE
+    assert PASSAGE in response["answer"] and "verify nahi hua" in response["answer"]
+    assert not provider.calls
+
+
+def test_multilingual_large_note_round_trip_and_correction(studio):
+    app, _ = studio
+    a, b = browser(app), browser(app)
+    note = (PASSAGE + "\n\nपौधों में प्रकाश संश्लेषण की प्रक्रिया होती है।\n\n") * 18 + "Final line."
+    state = ask(a, "Photosynthesis: " + note, stream=True)["chat_learning"]
+    assert state["fact_trained"]
+    assert control(b, "join", code=control(a, "code").json()["code"]).is_success
+    card = control(b, "facts").json()["facts"][0]
+    assert card["value"] == note
+    assert note in ask(b, "Explain photosynthesis.")["answer"]
+    change = dict(fact_id=card["id"], revision=state["revision"])
+    assert control(a, "correct", value=note + "\nMy phone is private.", **change).status_code == 422
+    value = note.replace("Final line.", "Updated ending.")
+    fixed = control(b, "correct", value=value, **change)
+    assert fixed.is_success and fixed.json()["knowledge"]["version"] > state["knowledge"]["version"]
+    assert value in ask(a, "Photosynthesis ko detail mein samjhao", stream=True)["answer"]
+    assert control(a, "forget", revision=fixed.json()["revision"], fact_id=card["id"]).is_success
+    assert control(b, "facts").json()["facts"] == []

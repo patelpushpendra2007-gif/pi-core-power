@@ -1,7 +1,7 @@
-"""A conditional neural character model trained on one private block of facts.
+"""Private neural decoders for short facts and detailed passages.
 
-Each example predicts the next character from question terms, position and the
-previous character. Decoding has no access to the reference answers. The caller
+Short answers use a next-character model. Passages use parallel position-based
+byte prediction. Neither decoder receives the reference answer. The caller
 checks the entire decoded string against its source before displaying it.
 """
 from __future__ import annotations
@@ -12,9 +12,12 @@ from collections.abc import Sequence
 import numpy as np
 
 HIDDEN = 40
-VALUE_LENGTH = 96
 BLOCK = 8
 EOS = ""
+PASSAGE = "PCP Fact Net v2"
+SHORT = "PCP Fact LM v1"
+WINDOW = 4096
+WIDTH = 16
 
 
 def _features(key, position, previous):
@@ -29,13 +32,20 @@ def _unpack(data, shape):
     return np.frombuffer(base64.b64decode(data), dtype="<f4").reshape(shape)
 
 
+def detailed(text):
+    """Select a decoder, without limiting how much text can be learned."""
+    return len(text) > 128 or "\n" in text
+
+
 def generate(net, key):
-    """Autoregressive inference from learned embeddings and output weights."""
+    """Decode from learned embeddings and output weights only."""
+    if net.get("model") == PASSAGE:
+        return _read_passage(net, key)
     chars, tokens = net["chars"], net["tokens"]
     embedding = _unpack(net["embedding"], (len(tokens), HIDDEN))
     output = _unpack(net["output"], (HIDDEN, len(chars)))
     answer = ""
-    for step in range(VALUE_LENGTH + 1):
+    for step in range(len(tokens)):
         names = _features(key, step, answer[-1:])
         if any(name not in tokens for name in names):
             return None
@@ -52,9 +62,12 @@ def generate(net, key):
 
 
 def fit(pairs: Sequence[tuple[str, str]]):
-    """Teacher-forced cross entropy and Adam. Reject a fit that fails free decoding."""
+    """Fit a neural decoder and reject training if free decoding fails."""
     if not pairs or len(pairs) > BLOCK:
         raise ValueError("Invalid training block")
+    # Switch architectures rather than truncate the training example.
+    if any(detailed(text) for _, text in pairs):
+        return _fit_passages(pairs)
     chars = [EOS] + sorted(set("".join(value for _, value in pairs)))
     vocab = {char: i for i, char in enumerate(chars)}
     tokens, contexts, targets = {}, [], []
@@ -96,4 +109,63 @@ def fit(pairs: Sequence[tuple[str, str]]):
            "parameters": sum(p.size for p in params), "steps": step}
     if any(generate(net, key) != text for key, text in pairs):
         raise ValueError("Fact model did not reconstruct every training answer")
+    return net
+
+
+def _fit_window(data, rng):
+    """Learn position embeddings and eight binary UTF-8 output heads jointly.
+
+    Positions are relative to one topic/window. Parallel prediction avoids an
+    autoregressive pass over thousands of characters on the request thread.
+    """
+    targets = np.unpackbits(np.frombuffer(data, dtype=np.uint8)).reshape(-1, 8).astype(np.float32)
+    signs = targets * 2 - 1
+    positions = rng.normal(0, .06, (len(data), WIDTH)).astype(np.float32)
+    # Well-separated heads handle rare bytes even in highly repetitive passages.
+    output = (np.linalg.qr(rng.normal(size=(WIDTH, 8)))[0] * 2.5).astype(np.float32)
+    # Gradient descent on binary cross entropy. Normalize the shared head
+    # gradient across positions, while each embedding has just one sample.
+    for step in range(1, 81):
+        hidden = np.tanh(positions)
+        logits = np.einsum("nh,hc->nc", hidden, output)
+        if np.min(logits * signs) > 1.8:
+            break
+        error = 1 / (1 + np.exp(-logits)) - targets
+        positions -= .45 * np.einsum("nc,hc->nh", error, output) * (1 - hidden**2)
+        output -= (.35 / len(data)) * np.einsum("nh,nc->hc", hidden, error)
+    scale = float(np.abs(hidden).max()) / 127
+    return {"embedding": base64.b64encode(np.rint(hidden / scale).astype(np.int8)).decode("ascii"),
+            "scale": scale, "output": _pack(output), "steps": step}
+
+
+def _read_passage(net, key):
+    windows = net["topics"].get(key)
+    if not windows:
+        return None
+    data = bytearray()
+    for window in windows:
+        weights = np.frombuffer(base64.b64decode(window["embedding"]), dtype=np.int8)
+        hidden = weights.reshape(-1, WIDTH).astype(np.float32) * window["scale"]
+        output = _unpack(window["output"], (WIDTH, 8))
+        logits = np.einsum("nh,hc->nc", hidden, output)
+        if not np.isfinite(logits).all() or np.min(np.abs(logits)) < 1.2:
+            return None
+        data.extend(np.packbits(logits > 0).tobytes())
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _fit_passages(pairs):
+    rng = np.random.default_rng(2027)
+    net = {"model": PASSAGE, "topics": {}, "parameters": 0, "steps": 0}
+    for key, value in pairs:
+        data = value.encode("utf-8")
+        windows = [_fit_window(data[i:i+WINDOW], rng) for i in range(0, len(data), WINDOW)]
+        net["topics"][key] = windows
+        net["parameters"] += WIDTH * (len(data) + 8 * len(windows))
+        net["steps"] += sum(w["steps"] for w in windows)
+        if generate(net, key) != value:
+            raise ValueError("Passage did not round-trip after training")
     return net
