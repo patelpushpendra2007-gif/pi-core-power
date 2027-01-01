@@ -81,7 +81,8 @@ def passage(text):
     text = re.sub(r"(?m)^[ \t]*#{1,6} +", "", text)
     text = re.sub(r"(?m)^([ \t]*)\* +", r"\1- ", text)
     text = re.sub(r"\\\(([^\\\n]+)\\\)|\\\[([^\\\n]+)\\\]", r"$\1\2$", text)
-    text = re.sub(r"(?<=\w)/(?=\w)", "∕", text)
+    text = re.sub(r"(?<=\w)/(?=\w)|(?<= )/(?= )", "∕", text)
+    text = re.sub(r"\\(?:d?frac|tfrac)\{(\d+)\}\{(\d+)\}", r"\1∕\2", text)
     text = re.sub(r"\${1,2}([^$\n]+)\${1,2}", _formula, text)
     text = re.sub(r"(?<=\w)\s*\\ (?=\w)", " ", text)
     # Preserve numeric comparisons without allowing HTML or executable markup.
@@ -101,15 +102,27 @@ def terms(text):
     return sorted({ALIASES.get(w, w) for w in words if w not in STOP})
 
 
-def valid(field):
+def valid(field, *, explanation=False):
     return (isinstance(field, str) and len(field) >= 1 and
-            PLAIN.fullmatch(field) is not None and not excluded(field) and any(c.isalnum() for c in field))
+            PLAIN.fullmatch(field) is not None and not excluded(field, explanation=explanation)
+            and any(c.isalnum() for c in field))
 
 
-def excluded(field):
+def excluded(field, *, explanation=False):
     # In longer prose a negative statement or a Roman numeral can be factual.
     # Preserve the original text for storage, and still scan the entire passage.
     if fact_model.detailed(field):
+        # A provider-authored explanation also has to pass the independent topic
+        # check. Never use these context rules on the prompt, user notes or edits.
+        if explanation:
+            field = re.sub(r"(?i)\b(?:temperature|pressure|density|altitude|soil|velocity|"
+                           r"vertical|depth|energy|atmospheric|concentration) profiles?\b", " ", field)
+            field = re.sub(r"(?i)\b(?:food|energy|water) security\b", " ", field)
+            field = re.sub(r"(?i)\b(?:extreme|seasonal|global|regional|local) weather\b", " ", field)
+            field = re.sub(r"(?i)\bwe (?=can|follow|call|see|observe|consider|know|measure|"
+                           r"find|obtain|use|look|start|describe|have|refer|take|define)\b", " ", field)
+            # A heading like Key Assumptions does not contain a credential.
+            field = re.sub(r"(?m)^(?:[- ]*|\d+[.)] +)Key (?=[A-Z][a-z]+(?: |$|:))", " ", field)
         field = re.sub(r"\b(?:Photosystem|Phase|Stage|Part|Type|Class|Category) I\b", " ", field)
         field = re.sub(r"(?i)\b([a-z]+(?:s|tion|ment)) account for\b", r"\1 represent", field)
         field = re.sub(r"(?i)\b(?:short|long)[- ]lived\b", " ", field)
@@ -136,7 +149,8 @@ def identifier(key):
 def fact(topic, value, source):
     topic, value = clean(topic), passage(value)
     key = key_for(topic)
-    if not valid(topic) or not valid(value) or len(topic) > 240 or len(key.split()) > 24 or len(key) < 3:
+    if (not valid(topic) or not valid(value, explanation=source == "explanation") or
+            len(topic) > 240 or len(key.split()) > 24 or len(key) < 3):
         return None
     if key_for(value) == key or re.match(r"(?i)^(it|this|that|there|here|you|they|this project|please|which|what|can|write|give|create|use|make|translate|summarize)\b", topic):
         return None
@@ -188,7 +202,7 @@ async def _explanation(text, answer, brain):
     # The independent pass never sees the original reply or any history.
     body = passage(answer)
     title = subject(text)
-    if not valid(body) or not valid(title) or len(body.split()) < 15:
+    if not valid(body, explanation=True) or not valid(title) or len(body.split()) < 15:
         return []
     async with asyncio.timeout(15):
         raw = await brain.generate_json(
@@ -356,7 +370,7 @@ def recall(book, question):
                 if DETAIL.search(question) and not fact_model.detailed(item["value"]) and item["source"] in {"ai", "cited"}:
                     return None
                 value = fact_model.generate(block["net"], key)
-                if value and value == item["value"] and valid(value):
+                if value and value == item["value"] and valid(value, explanation=item["source"] == "explanation"):
                     return {**item, "value": value, "model": block["net"].get("model", fact_model.SHORT)}
                 return None
     return None
