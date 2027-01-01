@@ -345,7 +345,11 @@ On Vercel, configured data, upload, output, plugin, SQLite, and ChromaDB paths a
 
 ## Claude-Style Workspace Features
 
-- **Extended Thinking**: Enable the chat-bar toggle for a brief user-facing reasoning outline and elapsed-time accordion. Anthropic requests native adaptive thinking and presents only a concise user-facing outline; other providers use the same outline format. Hidden/private scratch reasoning is not displayed.
+- **Thinking depth**: every response mode sets how hard the model thinks. Critical and Balanced use a low
+  level, Deep, Coding Agent and CTF Solver use medium, and the **Extended Thinking** toggle raises any mode to
+  high. Gemini 3 and newer get this as a `thinking_level` (their temperature stays at Google's default, as Google
+  recommends); Claude gets it as `effort`. Deeper thinking costs tokens and time, not extra requests, so it works
+  on the free Gemini quota. With Extended Thinking on, Gemini's thought summary appears under "Thought Process".
 - **Projects**: Create a project in the Web Studio, add project instructions, and upload PDF, DOCX, text, CSV, Markdown, or supported code files. Each project has an isolated ChromaDB collection; relevant passages are retrieved for its chats and cited as project sources. Uploads are limited to 10 MB per file.
 - **Artifacts**: The right drawer keeps generated code and report versions, shows version diffs, and provides copy/download controls. HTML/JS previews run in a sandboxed iframe; Mermaid rendering loads Mermaid from jsDelivr.
 - **MCP tools**: Configure external servers in [`config/mcp_servers.json`](config/mcp_servers.json). Supported transports are `stdio` (including `npx` commands), `streamable-http`, and `sse`. Use `${ENVIRONMENT_VARIABLE}` references for credentials instead of writing secrets into the JSON file. Tools annotated read-only can run directly; other MCP calls require a per-call Allow/Reject decision in the live chat.

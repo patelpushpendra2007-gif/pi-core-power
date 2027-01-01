@@ -6,6 +6,7 @@ import asyncio
 import inspect
 import logging
 import mimetypes
+import re
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -19,6 +20,7 @@ from pcp.brain.base import (
     LLMProvider,
     LLMResponse,
     extract_thinking_and_answer,
+    reasoning_effort,
 )
 from pcp.config.loader import ProviderConfig
 
@@ -76,13 +78,37 @@ class GeminiProvider(LLMProvider):
         return min(limit, float(self.config.fallback_after_seconds))
 
     def _generation_config(
-        self, system_prompt: str, temperature: float | None, max_tokens: int | None
+        self,
+        system_prompt: str,
+        temperature: float | None,
+        max_tokens: int | None,
+        extended_thinking: bool = False,
     ) -> types.GenerateContentConfig:
-        return types.GenerateContentConfig(
-            system_instruction=system_prompt or None,
-            temperature=self.config.temperature if temperature is None else temperature,
-            max_output_tokens=max_tokens or self.config.max_output_tokens,
-        )
+        """Build the request settings.
+
+        Gemini 3 and newer think before answering. Google asks callers to leave temperature at its
+        default on these models, because a low value can make them loop, and to steer them with a
+        thinking level instead. Older models keep the configured temperature.
+        """
+        options: dict = {
+            "system_instruction": system_prompt or None,
+            "max_output_tokens": max_tokens or self.config.max_output_tokens,
+        }
+        level = reasoning_effort(extended_thinking)
+        if self._thinks():
+            if level:
+                # "minimal" is never sent: 3.8 Flash rejects it, and every model accepts low to high.
+                options["thinking_config"] = types.ThinkingConfig(
+                    thinking_level=level.upper(), include_thoughts=extended_thinking
+                )
+        else:
+            options["temperature"] = self.config.temperature if temperature is None else temperature
+        return types.GenerateContentConfig(**options)
+
+    def _thinks(self) -> bool:
+        """True when the configured models are Gemini 3 or newer, which take a thinking level."""
+        name = self.config.default_model or ""
+        return bool(re.match(r"gemini-([3-9]|\d{2,})", name))
 
     async def _pause_before_retry(self, model: str, attempt: int, started: float, exc: Exception) -> bool:
         """Wait and return True to ask the same model again, or mark it busy and return False."""
@@ -202,7 +228,7 @@ class GeminiProvider(LLMProvider):
 
         response_model = target_model
         answered = False
-        gen_cfg = self._generation_config(system_prompt, temperature, max_tokens)
+        gen_cfg = self._generation_config(system_prompt, temperature, max_tokens, extended_thinking)
         models_to_try = self._candidates(target_model)
         for candidate_model in models_to_try:
             limit = self._time_limit(candidate_model, models_to_try)
@@ -244,8 +270,9 @@ class GeminiProvider(LLMProvider):
             if answered:
                 break
 
-        raw_text = resp.text or ""
+        raw_text, summary = _text_and_thoughts(resp)
         thinking, answer = extract_thinking_and_answer(raw_text)
+        thinking = thinking or summary
         usage: dict[str, int] = {}
         if getattr(resp, "usage_metadata", None):
             usage = {
@@ -279,7 +306,7 @@ class GeminiProvider(LLMProvider):
             for msg in messages
         ]
 
-        gen_cfg = self._generation_config(system_prompt, temperature, max_tokens)
+        gen_cfg = self._generation_config(system_prompt, temperature, max_tokens, extended_thinking)
         models_to_try = self._candidates(target_model)
         for candidate_model in models_to_try:
             limit = self._time_limit(candidate_model, models_to_try)
@@ -437,6 +464,23 @@ class GeminiProvider(LLMProvider):
 
         resp, _ = await self._with_model_fallback(target_model, transcribe_with_model)
         return (resp.text or "").strip()
+
+
+def _text_and_thoughts(resp) -> tuple[str, str]:
+    """Split a reply into its answer text and the model's thought summary (shown only on request)."""
+    answer: list[str] = []
+    thoughts: list[str] = []
+    candidates = getattr(resp, "candidates", None) or []
+    content = getattr(candidates[0], "content", None) if candidates else None
+    parts = getattr(content, "parts", None) if content is not None else None
+    if not isinstance(parts, list):
+        return getattr(resp, "text", "") or "", ""
+    for part in parts:
+        text = getattr(part, "text", None)
+        if not isinstance(text, str) or not text:
+            continue
+        (thoughts if getattr(part, "thought", False) is True else answer).append(text)
+    return "".join(answer), "\n\n".join(t.strip() for t in thoughts)
 
 
 def _is_temporary_api_error(exc: Exception) -> bool:

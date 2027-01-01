@@ -36,6 +36,24 @@ class LLMResponse(BaseModel):
 _used_models: ContextVar[list[LLMResponse] | None] = ContextVar("pcp_used_models", default=None)
 
 
+# How hard the model should think for the current request: "", "low", "medium" or "high".
+# The orchestrator sets it from the chosen mode; providers that support a thinking depth read it.
+_reasoning_effort: ContextVar[str] = ContextVar("pcp_reasoning_effort", default="")
+
+
+def set_reasoning_effort(level: str):
+    return _reasoning_effort.set(level if level in {"low", "medium", "high"} else "")
+
+
+def reset_reasoning_effort(token) -> None:
+    _reasoning_effort.reset(token)
+
+
+def reasoning_effort(extended_thinking: bool = False) -> str:
+    """The thinking depth to ask for. Extended Thinking always means the deepest level."""
+    return "high" if extended_thinking else _reasoning_effort.get()
+
+
 def track_models() -> list[LLMResponse]:
     used: list[LLMResponse] = []
     _used_models.set(used)
