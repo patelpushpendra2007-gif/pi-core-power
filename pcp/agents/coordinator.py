@@ -47,6 +47,7 @@ class MultiAgentCoordinator:
         workspace_rules: str = "",
         extended_thinking: bool = False,
         response_style: str = "normal",
+        answer_model: str | None = None,
     ) -> SharedTaskState:
         state = SharedTaskState(
             user_query=user_query,
@@ -99,6 +100,7 @@ class MultiAgentCoordinator:
                 state,
                 extended_thinking=extended_thinking,
                 response_style=response_style,
+                answer_model=answer_model,
             )
             approved, feedback = await self.critic.review(state)
             if on_progress is not None:
@@ -121,6 +123,7 @@ class MultiAgentCoordinator:
         state: SharedTaskState,
         extended_thinking: bool = False,
         response_style: str = "normal",
+        answer_model: str | None = None,
     ) -> None:
         provider_error = ""
         evidence = "\n\n".join(state.research_notes + state.code_outputs).strip()
@@ -152,7 +155,9 @@ class MultiAgentCoordinator:
                     messages=messages,
                     system_prompt=sys_prompt,
                     temperature=temperature_for_query(state.user_query),
-                    role="planner",
+                    role=None if answer_model else "planner",
+                    model=answer_model,
+                    preferred_provider=self.brain.active_provider_name if answer_model else None,
                     extended_thinking=extended_thinking,
                 )
                 state.internal_thinking = resp.thinking

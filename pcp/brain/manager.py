@@ -82,6 +82,14 @@ class BrainManager:
             return self.model_for_tier("agent")
         return self.active_model_name
 
+    @property
+    def reasoning_model_name(self) -> str:
+        """The model for a single coding or maths answer. A model the owner picked wins over the 'reasoning' tier."""
+        config = self.config.models.providers.get(self.active_provider_name)
+        if config and self.active_model_name == config.default_model:
+            return config.tiers.get("reasoning") or self.active_model_name
+        return self.active_model_name
+
     def switch_preset(self, tier: str, persist: bool = True) -> dict[str, Any]:
         """Pick a tier. 'best' may also move to the first provider in the fallback order that has a key."""
         if tier not in {"best", "balanced", "fast"}:

@@ -76,3 +76,41 @@ async def test_orchestrator_sets_effort_per_mode(isolated_config) -> None:
     assert seen == [("critical", "low", "high"), ("balanced", "low", "high"), ("deep", "medium", "high"),
                     ("code", "medium", "high"), ("ctf", "medium", "high")]
     assert reasoning_effort() == ""
+
+
+def test_reasoning_model_uses_tier_unless_owner_picked_a_model(isolated_config, monkeypatch) -> None:
+    from pcp.brain.manager import BrainManager
+
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.example")
+    brain = BrainManager(isolated_config)
+    assert brain.reasoning_model_name == "gemini-3.8-flash"
+    brain.switch_model("gemini", "gemini-3.6-flash", persist=False)
+    assert brain.reasoning_model_name == "gemini-3.6-flash"
+
+
+async def test_code_question_gets_reasoning_model_and_more_thinking(orchestrator) -> None:
+    from tests.conftest import FakeLLMProvider
+
+    seen = []
+
+    class Recorder(FakeLLMProvider):
+        async def generate(self, messages, system_prompt="", temperature=None, max_tokens=None, model=None,
+                           extended_thinking=False):
+            seen.append((model, reasoning_effort()))
+            return await super().generate(messages, system_prompt, temperature, max_tokens, model, extended_thinking)
+
+    fake = Recorder(provider_name="gemini", text_responder=lambda *_: "Fixed code.")
+    orchestrator.brain.register_provider("gemini", fake)
+    orchestrator.brain.config.models.providers["gemini"].default_model = "gemini-3.5-flash-lite"
+    orchestrator.brain.switch_model("gemini", "gemini-3.5-flash-lite", persist=False)
+    orchestrator.config.settings.verification.enabled = False
+
+    reply = await orchestrator.handle_message(text="Fix this python function bug: def f(x): return x/0",
+                                              mode="balanced", force_multi_agent=False, skip_clarification=True)
+    assert ("gemini-3.8-flash", "medium") in seen
+    assert reply.model_requested == "gemini-3.8-flash"
+
+    seen.clear()
+    await orchestrator.handle_message(text="Tell me a short story about a cat", mode="balanced",
+                                      force_multi_agent=False, skip_clarification=True)
+    assert seen and all(model == "gemini-3.5-flash-lite" and effort == "low" for model, effort in seen)

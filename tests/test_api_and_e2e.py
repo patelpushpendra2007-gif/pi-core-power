@@ -389,7 +389,7 @@ def test_deep_mode_uses_the_chosen_model(orchestrator: PCPOrchestrator) -> None:
     response = owner_client(create_app(orchestrator)).post(
         "/api/chat",
         json={
-            "message": "Write a short Python hello-world example.",
+            "message": "Describe a calm morning in two sentences.",
             "session_id": "t-deep",
             "mode": "deep",
             "multi_agent": False,

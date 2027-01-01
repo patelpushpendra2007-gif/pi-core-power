@@ -13,7 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from pcp.agents.coordinator import MultiAgentCoordinator
-from pcp.brain.base import BrainNotConfiguredError, reset_reasoning_effort, set_reasoning_effort, track_models
+from pcp.brain.base import (
+    BrainNotConfiguredError,
+    reasoning_effort,
+    reset_reasoning_effort,
+    set_reasoning_effort,
+    track_models,
+)
 from pcp.brain.manager import BrainManager
 from pcp import base_lm
 from pcp.chat_learning import ChatLearner
@@ -574,6 +580,7 @@ class PCPOrchestrator:
                 workspace_rules=workspace_rules,
                 extended_thinking=extended_thinking,
                 response_style=response_style,
+                answer_model=self.brain.reasoning_model_name if _wants_reasoning(route) else None,
             )
             draft_answer = ma_state.draft_answer
             internal_thinking = ma_state.internal_thinking if extended_thinking else ""
@@ -696,6 +703,7 @@ class PCPOrchestrator:
             model_requested=(
                 self.brain.model_for_tier("fast") if route.is_critical
                 else self.brain.agent_model_name if agent_mode
+                else self.brain.reasoning_model_name if _wants_reasoning(route)
                 else self.brain.active_model_name
             ) or "",
             skills_used=[item.name for item in active_skills],
@@ -818,6 +826,13 @@ class PCPOrchestrator:
         try:
             selected_provider = self.brain.active_provider_name
             selected_model = self.brain.model_for_tier("fast") if route.is_critical else self.brain.active_model_name
+            effort_token = None
+            if _wants_reasoning(route):
+                # A coding or maths question is one request, so it may use the stronger model's small
+                # free quota. When that quota is used up, the provider falls back to the default model.
+                selected_model = self.brain.reasoning_model_name
+                if reasoning_effort() in {"", "low"}:
+                    effort_token = set_reasoning_effort("medium")
             if on_token is not None and not extended_thinking:
                 llm_resp = await self.brain.generate_stream(
                     messages=messages,
@@ -838,6 +853,8 @@ class PCPOrchestrator:
                 )
                 if on_token is not None and llm_resp.content:
                     await on_token(llm_resp.content)
+            if effort_token is not None:
+                reset_reasoning_effort(effort_token)
             return (
                 llm_resp.content,
                 llm_resp.thinking if extended_thinking else "",
@@ -1059,6 +1076,11 @@ def _emergency_guidance(lang_code: str) -> str:
         "3. Follow the dispatcher’s instructions. For unconsciousness, breathing trouble, serious injury, "
         "poisoning, or overdose, tell responders what happened and when; do not induce vomiting."
     )
+
+
+def _wants_reasoning(route: RouteDecision) -> bool:
+    """Coding and maths questions get the stronger model and more thinking; urgent ones stay fast."""
+    return not route.is_critical and route.primary_intent in {RouteIntent.CODE, RouteIntent.MATH}
 
 
 def _extract_after_preposition(text: str, preps: tuple[str, ...]) -> str:
