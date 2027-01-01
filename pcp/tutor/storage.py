@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-MAX_BYTES = 2_000_000
+
+def encode(snapshot):
+    raw = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+    return gzip.compress(raw, compresslevel=3, mtime=0)
+
+
+def decode(body):
+    # Existing pairings use plain JSON arrays. Keep the revision path stable.
+    return json.loads(gzip.decompress(body) if body.startswith(b"\x1f\x8b") else body)
 
 
 class Collision(Exception):
@@ -29,7 +38,7 @@ class LocalStore:
         def load():
             with closing(self._connect()) as db:
                 row = db.execute("SELECT rev,body FROM tutors WHERE id=?", (profile,)).fetchone()
-                return (row[0], json.loads(row[1])) if row else (0, [])
+                return (row[0], decode(row[1])) if row else (0, [])
         return await asyncio.to_thread(load)
 
     async def write(self, profile, revision, body):
@@ -64,7 +73,7 @@ class PrivateBlobStore:
             latest = max(versions)
             try:
                 result = await blob.get_blob(f"{self.prefix(profile)}{latest}.json", access="private")
-                return latest, json.loads(result.body)
+                return latest, await asyncio.to_thread(decode, result.body)
             except blob.BlobNotFoundError:
                 # A writer may have replaced the listed snapshot between list and get.
                 continue
@@ -76,7 +85,7 @@ class PrivateBlobStore:
         prefix = self.prefix(profile)
         try:
             await blob.put_blob(f"{prefix}{revision+1}.json", body, access="private",
-                                add_random_suffix=False, allow_overwrite=False, content_type="application/json")
+                                add_random_suffix=False, allow_overwrite=False, content_type="application/gzip")
         except blob.BlobError:
             # The SDK can report a duplicate path as a generic BlobError.
             if any([True async for obj in blob.query_blobs(prefix=prefix)

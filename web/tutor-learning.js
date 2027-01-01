@@ -1,4 +1,4 @@
-// Online nearest-neighbour classifier with optional private cross-device sync.
+// Personal Web Tutor training with optional server persistence.
 window.tutorLearning = (() => {
   const stop = new Set(("a an the what how why do does is are of and be at when to for in on can with by i should it " +
     "my or this that me you explain example between difference use which about html css javascript js " +
@@ -76,6 +76,52 @@ window.tutorLearning = (() => {
     return lesson ? {topic,confirmed,lesson} : {topic,confirmed};
   }
 
+  // Same one-vs-rest logistic fit as pcp/tutor/personal.py for unpaired browsers.
+  // Only the examples need persistence. The local weights are rebuilt on reload.
+  let fitted = null;
+  function localModel(rows) {
+    const signature = key() + JSON.stringify(rows.map(r => [r.ids, r.topic, r.confirmed]));
+    if (fitted?.signature === signature) return fitted;
+    const weights = new Map();
+    for (const row of rows) for (const word of row.ids) {
+      if (!weights.has(word)) weights.set(word, new Map());
+      const labels = weights.get(word);
+      labels.set(row.topic, (labels.get(row.topic) || 0) + (row.confirmed ? 3 : 1));
+    }
+    let parameters = 0;
+    for (const labels of weights.values()) {
+      const total = Array.from(labels.values()).reduce((x,y) => x+y, 0);
+      for (const [topic, positives] of labels) {
+        let w = 0;
+        for (let epoch=0; epoch<12; epoch++) {
+          w += 2 * (positives/total - 1/(1+Math.exp(-w)) - 0.04*w/total);
+        }
+        labels.set(topic, Number(w.toFixed(6)));
+        parameters++;
+      }
+    }
+    fitted = {weights, signature, parameters};
+    return fitted;
+  }
+
+  function localPrediction(message, ids, data) {
+    const nearest = predict(message);
+    if (nearest?.confirmed || data.rows.some(r => r.ids.join() === ids.join())) return nearest;
+    const {weights} = localModel(data.rows);
+    const scores = new Map();
+    for (const word of ids) for (const [topic,w] of weights.get(word) || []) {
+      const score = scores.get(topic) || {topic, sum:0, hits:0};
+      score.sum += w / ids.length;
+      if (w > 0) score.hits++;
+      scores.set(topic,score);
+    }
+    const [best,runner] = Array.from(scores.values()).sort((a,b) => b.sum-a.sum);
+    if (!best || best.hits < 2 || best.hits*3 < ids.length*2 || best.sum < 1.1 ||
+        best.sum - (runner?.sum || 0) < 0.35 || best.topic === "other") return nearest;
+    const row = data.rows.findLast(r => r.topic === best.topic);
+    return {topic:row.topic, confirmed:false, lesson:row.lesson, source:"weights"};
+  }
+
   function train(ids, topic, confirmed, lesson) {
     const data = read();
     if (!data.enabled || !ids.length) return "off";
@@ -85,7 +131,7 @@ window.tutorLearning = (() => {
     const row = {ids, topic, confirmed};
     if (lesson) row.lesson = lesson;
     rows.push(row);
-    return write({...data, previous:data.rows, rows}, [{op:"put",row}]) ? "saved" : "error";
+    return write({...data, previous:data.rows, rows, edit:{row,before:prior}}, [{op:"put",row}]) ? "saved" : "error";
   }
 
   function refresh() {
@@ -104,13 +150,28 @@ window.tutorLearning = (() => {
       li.textContent = title;
       return li;
     }));
+    const cloud = data.cloud;
+    const training = cloud?.training;
+    const examples = training?.examples ?? data.rows.length;
+    const topicCount = training?.new_topics ?? topics.size;
+    const parameters = cloud ? training?.parameters : localModel(data.rows).parameters;
+    control("Model").textContent = data.unavailable ? "" : cloud?.pending.length
+      ? (english ? "Training pending sync" : "Sync ke baad training hogi")
+      : parameters ? (cloud ? "Server model · v" + cloud.revision : "Browser model") + " · " + parameters + " weights"
+      : (english ? "Personal model learns after the first example" : "Pehle example se personal model seekhega");
+    control("Pages").hidden = !(cloud?.pages > 1);
+    if (cloud?.pages > 1) {
+      control("Page").textContent = (cloud.page+1) + " / " + cloud.pages;
+      control("Newer").disabled = !!running || !cloud.page || !!cloud.pending.length;
+      control("Older").disabled = !!running || cloud.page+1 >= cloud.pages || !!cloud.pending.length;
+    }
     control("Summary").textContent = data.unavailable
       ? (english ? "Browser storage unavailable." : "Browser storage nahi mila.")
-      : (data.enabled ? "" : "Paused · ") + data.rows.length + (data.rows.length === 1 ? " example · " : " examples · ") +
-        topics.size + (english ? (topics.size === 1 ? " new topic" : " new topics") : (topics.size === 1 ? " naya topic" : " naye topics"));
+      : (data.enabled ? "" : "Paused · ") + examples + (examples === 1 ? " example · " : " examples · ") +
+        topicCount + (english ? (topicCount === 1 ? " new topic" : " new topics") : (topicCount === 1 ? " naya topic" : " naye topics"));
     control("Info").textContent = english
-      ? "Learns from strong matches and corrections. New questions can go to the AI provider for a lesson and review. AI can make mistakes. Pause stops learning and matching here."
-      : "Strong matches aur corrections se seekhta hai. Naye sawaal lesson aur review ke liye AI provider ko ja sakte hain. AI se galti ho sakti hai. Pause se yahan learning aur matching rukti hai.";
+      ? "Your topic model retrains after edits. New questions can go to the AI provider for a lesson and review. AI can make mistakes. Pause stops learning and matching here."
+      : "Har badlaav par tumhara topic model retrain hota hai. Naye sawaal lesson aur review ke liye AI provider ko ja sakte hain. AI se galti ho sakti hai. Pause se yahan learning aur matching rukti hai.";
     refreshSync(data);
   }
 
@@ -122,6 +183,14 @@ window.tutorLearning = (() => {
     control("Undo").onclick = () => {
       const data = read();
       if (!data.previous) return;
+      if (data.edit) {
+        const {row,before} = data.edit;
+        const undo = [{op:"remove",row}];
+        if (before) undo.push({op:"put",row:before});
+        write({...data, rows:data.previous, edit:null, previous:null},undo);
+        return;
+      }
+      // Old browser profiles stored the previous example set without a diff.
       const old = new Map(data.previous.map(r => [r.ids.join(),r]));
       const changes = [];
       for (const row of data.rows) {
@@ -244,7 +313,7 @@ window.tutorLearning = (() => {
     return data;
   }
 
-  async function exchange(action) {
+  async function exchange(action, query = [], page) {
     const originalKey = key();
     const initial = read();
     const code = action === "join" ? panel("Input").value.trim() : "";
@@ -260,10 +329,13 @@ window.tutorLearning = (() => {
       notice = "Sync pending changes before unlinking.";
       return;
     }
-    const changes = pairing ? initial.rows.map(row => ({op:"put",row})) :
+    const queue = pairing ? initial.rows.map(row => ({op:"put",row})) :
       action === "sync" ? initial.cloud.pending : [];
+    // Split imports and offline backlogs across requests. A row has bounded fields.
+    const changes = queue.slice(0, 400);
     const profile = initial.cloud?.profile || "";
-    const result = await requestSync({action, code, profile, revision:initial.cloud?.revision || 0, changes});
+    const result = await requestSync({action, code, profile, revision:initial.cloud?.revision || 0,
+      changes, query, page:page ?? initial.cloud?.page ?? 0});
     if (key() !== originalKey) return;
     if (action === "code") {
       if (document.hidden || !panel("Panel").open || !document.getElementById("practice").open) return;
@@ -284,7 +356,7 @@ window.tutorLearning = (() => {
     if ((now.cloud?.profile || "") !== profile) return;
     // An answer may have arrived while the server was saving. Retain those later edits.
     if (!pairing && now.cloud.revision > result.revision) return;
-    const pending = pairing ? [] : now.cloud.pending.slice();
+    const pending = pairing ? queue.slice(changes.length) : now.cloud.pending.slice();
     if (pairing) {
       const before = new Map(initial.rows.map(r => [r.ids.join(),r]));
       for (const row of now.rows) {
@@ -295,24 +367,31 @@ window.tutorLearning = (() => {
     } else if (JSON.stringify(pending.slice(0,changes.length)) === JSON.stringify(changes)) {
       pending.splice(0,changes.length);
     }
-    const rows = pending.length ? now.rows : result.rows;
+    const rows = result.rows;
     const same = rows.length === now.rows.length && rows.every((r,i) => {
       const other = now.rows[i];
       return r.ids.join() === other.ids.join() && r.topic === other.topic && r.confirmed === other.confirmed;
     });
-    // A server refresh from another device invalidates the previous local undo snapshot.
-    if (!write({enabled:now.enabled, rows, previous:same ? now.previous : null,
-        cloud:{profile:result.profile, revision:result.revision, pending}})) {
+    // Keep undo across a page boundary even if a correction displaced an older row.
+    let edit = now.edit;
+    const applied = !pairing && edit && changes.length === 1 && changes[0].op === "put" &&
+      changes[0].row.ids.join() === edit.row.ids.join() && Object.hasOwn(result,"replaced");
+    if (applied) edit.before = result.replaced;
+    const undo = applied || (same && (!now.cloud || now.cloud.revision === result.revision)) || pending.length;
+    if (!write({enabled:now.enabled, rows, previous:undo ? now.previous : null, edit:undo ? edit : null,
+        cloud:{profile:result.profile, revision:result.revision, pending,
+               page:result.page, pages:result.pages, training:result.training}})) {
       throw new Error("Not enough browser storage for this profile.");
     }
     lastPull = Date.now();
-    if (pending.length) await exchange("sync");
+    if (pending.length) return exchange("sync",query);
+    return result;
   }
 
-  function startExchange(action) {
+  function startExchange(action, query, page) {
     if (running) return running;
     notice = "";
-    running = exchange(action).catch(error => {
+    running = exchange(action,query,page).catch(error => {
       if (error.status === 401 && read().cloud) {
         const now = read();
         delete now.cloud;
@@ -344,12 +423,21 @@ window.tutorLearning = (() => {
   }
 
   async function prepare(message) {
-    if (!vector(message).length || !read().enabled) return {};
-    await sync(true);
-    return {learn_topics: read().enabled, tutor_hint: predict(message)};
+    const ids = vector(message);
+    if (!ids.length || !read().enabled) return {};
+    if (running) await running;
+    const result = read().cloud && state.auth.tutor_sync !== false ? await startExchange("sync",ids) : null;
+    const data = read();
+    if (!data.enabled) return {};
+    // The server scores the entire profile, even when only one page is cached.
+    const hint = result ? result.prediction || (result.pages === 1 ? predict(message) : undefined)
+      : localPrediction(message,ids,data);
+    return {learn_topics:true, tutor_hint:hint};
   }
 
   function bindSync() {
+    control("Newer").onclick = () => startExchange("sync",[],read().cloud.page - 1);
+    control("Older").onclick = () => startExchange("sync",[],read().cloud.page + 1);
     panel("Create").onclick = () => startExchange("create");
     panel("Join").onclick = () => startExchange("join");
     panel("Input").onkeydown = event => {

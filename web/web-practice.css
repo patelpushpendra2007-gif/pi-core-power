@@ -71,6 +71,10 @@
 .learning-controls summary { cursor: pointer; }
 .learning-controls p { margin: 6px 0 0; }
 #learningTopics { padding-left: 18px; max-height: 105px; overflow: auto; margin: 6px 0; }
+#learningModel { color: var(--accent); font-size: 13px; line-height: 1.5; margin-top: 10px; }
+#learningPages:not([hidden]) { display: flex; align-items: center; gap: 10px; }
+#learningPages button { padding: 5px 9px; font-size: 13px; }
+#learningPages button:disabled { opacity: .55; cursor: default; }
 #learningTopics:empty, #syncNotice:empty, #syncPanel [hidden] { display: none; }
 #syncPanel { border-top: 1px solid #34445a; padding-top: 8px; margin-top: 10px; }
 #syncPanel summary { font-weight: 600; color: var(--text); }

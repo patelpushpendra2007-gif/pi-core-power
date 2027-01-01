@@ -38,20 +38,26 @@ concept questions in Web Practice. Calculations use the existing calculation pat
 The base classifier does not call external services. Incoming questions never
 automatically update the shared training set. The figures above exclude generated lessons.
 
-## Browser learning
+## Personal model training
 
 The evaluation above measures the common classifier before personalization. Web Studio
-also runs an incremental nearest-neighbor classifier. A base prediction is eligible for
+also trains a separate topic classifier per learning profile. A base prediction is eligible for
 automatic learning when its score is at least 0.90 and at least two terms overlap with
 the selected lesson, with more overlap than any competing lesson. This is a heuristic
 that can still make mistakes. Personal matches never become new automatic labels.
 
-The browser stores examples with sets of numeric word IDs. It uses cosine
-similarity on binary word features with a 0.70 minimum and requires two shared words
-unless the sets match exactly. Near ties across topics cause abstention. Explicit labels
-take priority. An automatic hint can fill a missing result or agree with the base
-prediction. Only an explicit correction can replace a different accepted prediction.
-The previous set supports one undo until another device changes the local set.
+The [personal model](../../pcp/tutor/personal.py) learns a logistic regression weight
+for each observed word ID and topic pair. For a given word, each label competes against
+all other labels that contain that word. Explicit corrections have three times the
+weight of automatic examples. Twelve gradient steps optimize regularized binary cross
+entropy per pair. Unseen pairs contribute zero. The score for a topic is the mean
+of the word weights in a question. A prediction needs two positive words, two-thirds
+coverage, score at least 1.1 and a lead of 0.35 over the next topic.
+
+Exact saved labels can be reused directly. When the complete set fits in the browser
+cache, a cosine nearest-neighbor match can also suggest a label. The shared model still
+checks automatic hints. A personal prediction is never used as a new automatic label.
+The browser rebuilds local weights on reload from examples. No scheduled job is needed.
 
 When auto-learning is enabled, a weak or missing base prediction can trigger a
 plain-text bilingual draft and a separate review by the configured provider. The
@@ -59,9 +65,13 @@ browser saves accepted cards under a topic ID derived from the title. On subsequ
 matches it sends the saved card with the topic hint. These cards never invoke tools.
 
 Learning is scoped to the browser and role until a user starts or joins a private
-profile. Paired browsers send changes and receive the merged examples and lessons.
-Explicit labels take precedence over automatic labels. The server limits the serialized
-profile size to 2 MB. See [Device sync](../../README.md#device-sync).
+profile. Paired browsers upload batches of up to 400 changes, cache a page of up to
+180 examples and send word IDs to score against all saved weights. On a change the
+server refits from current labels, then publishes the complete model and examples in
+one compressed revision. Old profiles migrate on their next sync. A failed fit does
+not replace the previous revision. Removing examples also removes their contribution.
+Profile size and refit time grow with the dataset. [Device sync](../../README.md#device-sync)
+describes deployment requirements and practical limits.
 
 ## Rebuild from the repository root
 
