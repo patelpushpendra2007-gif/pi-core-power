@@ -76,13 +76,25 @@ class OpenAIProvider(LLMProvider):
                 role = "user"
             formatted.append({"role": role, "content": msg.get("content", "")})
 
-        resp = await client.chat.completions.create(
-            model=target_model,
-            messages=formatted,  # type: ignore[arg-type]
+        request_kwargs: dict[str, Any] = {
+            "model": target_model,
+            "messages": formatted,  # type: ignore[arg-type]
             **self._limits(temperature, max_tokens),
-        )
-        raw_text = resp.choices[0].message.content or ""
+        }
+        if self.provider_name == "nvidia":
+            request_kwargs["top_p"] = 0.95
+            request_kwargs["extra_body"] = {
+                "chat_template_kwargs": {
+                    "enable_thinking": bool(extended_thinking),
+                }
+            }
+        resp = await client.chat.completions.create(**request_kwargs)
+        msg_obj = resp.choices[0].message
+        raw_text = msg_obj.content or ""
+        reasoning_text = str(getattr(msg_obj, "reasoning_content", "") or "").strip()
         thinking, answer = extract_thinking_and_answer(raw_text)
+        if reasoning_text and not thinking:
+            thinking = reasoning_text
         usage: dict[str, int] = {}
         if getattr(resp, "usage", None):
             usage = {

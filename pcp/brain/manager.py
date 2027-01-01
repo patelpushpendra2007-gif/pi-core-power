@@ -32,6 +32,8 @@ class BrainManager:
             self.providers["claude"] = ClaudeProvider(p_cfg["claude"])
         if "openai" in p_cfg:
             self.providers["openai"] = OpenAIProvider(p_cfg["openai"], provider_name="openai")
+        if "nvidia" in p_cfg:
+            self.providers["nvidia"] = OpenAIProvider(p_cfg["nvidia"], provider_name="nvidia")
         if "kilo" in p_cfg:
             self.providers["kilo"] = OpenAIProvider(p_cfg["kilo"], provider_name="kilo")
         if "local" in p_cfg:

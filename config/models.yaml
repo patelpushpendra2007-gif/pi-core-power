@@ -11,6 +11,7 @@ fallback_order:
   - gemini
   - openai
   - claude
+  - nvidia
   - kilo
   - local
 
@@ -72,6 +73,30 @@ providers:
       - gpt-6-luna
     max_output_tokens: 32768
     timeout_seconds: 300
+
+  # NVIDIA Build / NIM (or self-hosted vLLM/SGLang via NVIDIA_BASE_URL)
+  nvidia:
+    enabled: true
+    api_key_env: NVIDIA_API_KEY
+    base_url_env: NVIDIA_BASE_URL
+    default_base_url: https://integrate.api.nvidia.com/v1
+    default_model: nvidia/nemotron-3.5-lightning-30b-a3b
+    vision_model: nvidia/nemotron-3.5-super-vl-120b-a12b
+    tiers:
+      best: nvidia/nemotron-3-ultra-550b-a55b
+      balanced: nvidia/nemotron-3.5-super-vl-120b-a12b
+      fast: nvidia/nemotron-3.5-lightning-30b-a3b
+      agent: nvidia/nemotron-3.5-super-vl-120b-a12b
+    available_models:
+      - nvidia/nemotron-3-ultra-550b-a55b
+      - nvidia/nemotron-3.5-super-vl-120b-a12b
+      - nvidia/nemotron-3.5-lightning-30b-a3b
+      - nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4
+      - nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4
+      - nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16
+    temperature: 1.0
+    max_output_tokens: 16384
+    timeout_seconds: 180
 
   # Kilo Gateway: one key for models from many companies. https://kilo.ai/docs/gateway
   kilo:

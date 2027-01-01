@@ -77,3 +77,51 @@ async def test_nemotron_tool_is_guest_safe(orchestrator) -> None:
         assert raw.success and raw.text.endswith("/533b836/src/main.py")
     finally:
         reset_access(reset)
+
+
+def test_nemotron_3_models_skill(orchestrator) -> None:
+    skill = orchestrator.skills.get("nemotron-3-models")
+    assert skill is not None
+    assert skill.category == "Coding"
+    for marker in ("30B", "120B", "550B", "enable_thinking", "OpenMDW-1.1"):
+        assert marker in skill.body
+    selected = orchestrator.skills.select("Compare nemotron super vl and nemotron ultra nvfp4")
+    assert any(s.name == "nemotron-3-models" for s in selected)
+
+
+async def test_nvidia_nemotron_provider_and_thinking(isolated_config, monkeypatch) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from pcp.brain.manager import BrainManager
+
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    brain = BrainManager(isolated_config)
+    assert "nvidia" in brain.providers
+    assert not brain.providers["nvidia"].is_configured()
+
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test-key")
+    assert brain.providers["nvidia"].is_configured()
+    nv_cfg = isolated_config.models.providers["nvidia"]
+    assert nv_cfg.tiers["best"] == "nvidia/nemotron-3-ultra-550b-a55b"
+    assert nv_cfg.tiers["balanced"] == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    assert nv_cfg.tiers["fast"] == "nvidia/nemotron-3.5-lightning-30b-a3b"
+
+    captured = {}
+
+    async def fake_create(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Final answer", reasoning_content="Step 1 thought"))],
+            usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5),
+        )
+
+    prov = brain.providers["nvidia"]
+    prov._client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=AsyncMock(side_effect=fake_create))))
+    resp = await prov.generate([{"role": "user", "content": "hi"}], extended_thinking=True)
+    assert resp.content == "Final answer"
+    assert resp.thinking == "Step 1 thought"
+    assert captured["top_p"] == 0.95
+    assert captured["extra_body"] == {"chat_template_kwargs": {"enable_thinking": True}}
+
+    await prov.generate([{"role": "user", "content": "hi"}], extended_thinking=False)
+    assert captured["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
