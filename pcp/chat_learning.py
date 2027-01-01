@@ -185,7 +185,7 @@ class ChatLearner:
             return None
         try:
             await self.load()
-            card = factual.recall(self.model.get("knowledge", {}), text)
+            card = await asyncio.to_thread(factual.recall, self.model.get("knowledge", {}), text)
             if card:
                 return card, {**stats(self.model, self.revision), "fact_used": card["source"], "applied": []}
         except Exception:
@@ -236,7 +236,7 @@ class ChatLearner:
                     new["knowledge"] = await asyncio.to_thread(
                         factual.update, new.get("knowledge", {}), self.additions)
             try:
-                await self.store.write(self.profile, self.revision, encode(new))
+                await self.store.write(self.profile, self.revision, await asyncio.to_thread(encode, new))
             except Collision:
                 await self.load()
                 continue

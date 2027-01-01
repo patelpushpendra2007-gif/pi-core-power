@@ -15,17 +15,22 @@ window.chatLearning = (() => {
     const list = part("FactList");
     list.replaceChildren();
     const sources = {user:"You · unverified", corrected:"Your correction", ai:"AI agreement · unverified",
-      cited:"AI reply with supporting source text"};
+      explanation:"AI explanation · unverified", cited:"AI reply with supporting source text"};
     for (const card of cards) {
       const item = document.createElement("li");
       const title = document.createElement("strong");
       title.textContent = card.topic;
       const source = document.createElement("small");
-      source.textContent = sources[card.source] + " · " + card.date;
-      const field = document.createElement("input");
+      const field = document.createElement("textarea");
       field.setAttribute("aria-label", "Value for " + card.topic);
-      field.maxLength = 96;
+      field.rows = Math.min(10, Math.max(2, Math.ceil(card.value.length / 38) + card.value.split("\n").length - 1));
       field.value = card.value;
+      const count = () => {
+        source.textContent = sources[card.source] + " · " + card.date + " · " +
+          Array.from(field.value).length.toLocaleString() + " characters";
+      };
+      field.oninput = count;
+      count();
       const actions = document.createElement("div");
       actions.className = "cl-buttons";
       const save = document.createElement("button");
@@ -64,8 +69,9 @@ window.chatLearning = (() => {
     const count = knowledge.count || 0;
     part("FactSummary").textContent = count + (count === 1 ? " saved fact" : " saved facts");
     part("FactStats").textContent = count
-      ? "PCP Fact LM v1 · " + knowledge.parameters.toLocaleString() + " weights · Revision " + knowledge.version
-      : "Teach a short statement, then ask about it in a new session.";
+      ? (knowledge.models || ["PCP Fact LM v1"]).join(" + ") + " · " +
+        knowledge.parameters.toLocaleString() + " weights · Revision " + knowledge.version
+      : "Try a topic followed by a colon and your notes. Then ask about the topic in a new chat.";
     part("FactPages").hidden = count <= 10;
     part("FactPage").textContent = (1 + Math.floor(offset / 10)) + " / " + Math.ceil(count / 10);
     part("Turns").textContent = profile ? turns.toLocaleString() : "–";

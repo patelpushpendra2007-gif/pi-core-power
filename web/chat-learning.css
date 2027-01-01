@@ -40,7 +40,13 @@
 #clFactList { list-style: none; margin: 0; padding: 0; }
 #clFactList li { border-radius: 12px; background: #101f33; padding: 12px; margin-top: 10px; overflow-wrap: anywhere; }
 #clFactList small { display: block; color: #b7c8dd; margin-top: 5px; }
-#clFactList input { font-size: 14px; width: 100%; min-width: 0; margin: 8px 0 0; padding: 8px; }
+#clFactList textarea {
+  display: block; box-sizing: border-box; margin: 8px 0 0; padding: 10px;
+  width: 100%; min-width: 0; max-height: 45dvh; resize: vertical; overflow: auto;
+  font: 14px/1.55 system-ui, sans-serif; color: #e8effb;
+  background: #081422; border: 1px solid #38516e; border-radius: 9px;
+}
+#clFactList textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #clFactList button { padding: 6px 10px; }
 @media (max-width: 440px) {
   #chatLearning { padding: 15px; }

@@ -62,22 +62,32 @@ Open **Chat learning → Saved facts** to inspect the topic, answer, origin and 
 rebuilds the affected model on all linked devices. This leaves normal chat history alone.
 Use **Force Web Cross-Check Verification** to bypass direct recall.
 
-The app looks for short stable assertions. For other eligible messages it may make an
-additional provider call using the current text, which can add cost and latency.
-For direct questions the second pass has no access to the first answer. A proposed
-value must occur in that answer and match the question topic. AI agreement can repeat
-the same mistake. Saved claims are labeled by origin, and user corrections take priority.
+For longer notes, start with a topic followed by a colon and one or more paragraphs.
+For example, try *Navora Lake: A shallow inlet carries rainwater through reed beds.
+Roots slow the water and allow fine sediment to settle. The southern shore has blue lilies.*
+Ask *Explain Navora Lake in detail* in a new session. The multiline editor in **Saved facts**
+shows the full text and character count. Corrections use the same message budget as chat
+(20,000 characters for guests and 200,000 for owners). Learning has no separate answer
+length cap. Server time, storage, provider limits and the existing chat limits still apply.
+
+Ordinary text turns can teach direct assertions, notes and educational explanations.
+The app may make one additional provider call using the current message, adding cost
+and latency. An independent pass never sees the original answer. For a short answer it
+checks agreement on the value and topic. For an explanation it proposes important
+terms that should occur in the answer. The overlap check cannot verify all claims.
+An eligible passage is saved as plain text with its origin. Paragraphs are preserved
+and simple Markdown is normalized. Review unverified text and correct mistakes.
 Ambiguous, sensitive, tool-oriented, attachment and project turns can be skipped.
 
-The private [character language model](pcp/fact_model.py) learns to generate the answer
-from topic terms, the previous character and position. It uses a trainable embedding
-layer, tanh activations and softmax outputs trained with cross-entropy and Adam. Related
-training work is bounded by fitting independent blocks of up to eight facts. Each new
-block can grow the profile. The server tests free generation against every reference
-in a changed block before saving the weights and examples together. At inference, the
-topic must match and the entire generated answer must agree with the saved value.
-Otherwise ordinary chat handles the question. This model handles short answers of up
-to 96 characters. Provider language models are not fine-tuned by this feature.
+The [private neural models](pcp/fact_model.py) learn exact recall. Short facts retain
+the character model. Longer or multiline answers use **PCP Fact Net v2**. It trains
+position embeddings and binary output weights with gradient descent on UTF-8 data
+in independent 4 KiB windows. Window boundaries can cross a Unicode character.
+The decoder assembles all predicted bytes before decoding the text. The server checks
+the complete output against the reference both before committing weights and at recall.
+If the topic or generated text fails to match, ordinary chat handles the question.
+Saving a new passage leaves unrelated passage weights alone. These models do not
+update the external provider's weights or teach it to reason about the passage.
 
 ### Practice web fundamentals
 
