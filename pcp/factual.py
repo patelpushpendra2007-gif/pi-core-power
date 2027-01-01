@@ -66,7 +66,7 @@ def clean(text):
 
 def _formula(match):
     """Convert simple scientific notation to text. Unknown markup fails validation."""
-    body = match[1]
+    body = re.sub(r"\\[ ,;!]", " ", match[1])
     for macro, symbol in ((r"\rightarrow", "→"), (r"\longrightarrow", "→"), (r"\to", "→"),
                           (r"\times", "×"), (r"\rightleftharpoons", "⇌")):
         body = body.replace(macro, symbol)
@@ -83,6 +83,12 @@ def passage(text):
     text = re.sub(r"\\\(([^\\\n]+)\\\)|\\\[([^\\\n]+)\\\]", r"$\1\2$", text)
     text = re.sub(r"(?<=\w)/(?=\w)", "∕", text)
     text = re.sub(r"\${1,2}([^$\n]+)\${1,2}", _formula, text)
+    text = re.sub(r"(?<=\w)\s*\\ (?=\w)", " ", text)
+    # Preserve numeric comparisons without allowing HTML or executable markup.
+    text = re.sub(r"(?<!\S)<(?=\s*\d)", "less than ", text)
+    text = re.sub(r"(?<!\S)>(?=\s*\d)", "greater than ", text)
+    text = re.sub(r"~(?=\s*\d)", "≈", text)
+    text = text.replace(" -> ", " → ")
     # Only unwrap a single formula line. Leave code and other fenced blocks excluded.
     text = re.sub(r"\x60{3}\n([\w .()+^+\-]*[→⇌][\w .()^+\-]*)\n\x60{3}", r"\1", text)
     text = text.replace("**", "").replace("__", "")
@@ -106,6 +112,11 @@ def excluded(field):
     if fact_model.detailed(field):
         field = re.sub(r"\b(?:Photosystem|Phase|Stage|Part|Type|Class|Category) I\b", " ", field)
         field = re.sub(r"(?i)\b([a-z]+(?:s|tion|ment)) account for\b", r"\1 represent", field)
+        field = re.sub(r"(?i)\b(?:short|long)[- ]lived\b", " ", field)
+        field = re.sub(r"(?i)\b(?:ecosystem|forest|soil|ocean|environmental|planetary) health\b", " ", field)
+        field = re.sub(r"(?i)\bweather (?=patterns?|systems?|phenomena|cycles?|processes)\b", " ", field)
+        field = re.sub(r"(?i)\b(they|these|those|plants|animals|cells|molecules|objects|particles)"
+                       r" do not\b", r"\1", field)
         field = re.sub(r"(?i)\bkey (?=concepts?|terms?|stages?|points?|steps?|takeaways?|"
                        r"features?|differences?|processes|trade-offs|components?|roles?|factors?|aspects?|"
                        r"mechanisms?|drivers?|principles?|elements?|functions?|phases?|reservoirs?|"
@@ -179,7 +190,7 @@ async def _explanation(text, answer, brain):
     title = subject(text)
     if not valid(body) or not valid(title) or len(body.split()) < 15:
         return []
-    async with asyncio.timeout(8):
+    async with asyncio.timeout(15):
         raw = await brain.generate_json(
             [{"role": "user", "content": json.dumps({"text": text}, ensure_ascii=False)}],
             system_prompt=REVIEW_DETAIL, model=brain.model_for_tier("fast"))
