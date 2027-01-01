@@ -294,7 +294,9 @@ class PCPOrchestrator:
                     if feedback and feedback["topic"] == "other":
                         # Offer local teaching controls without retaining unmatched text in chat history.
                         raise PracticeError(answer)
-                    if feedback and feedback.get("lesson"):
+                    if feedback and feedback["personal"] and tutor_hint and tutor_hint.source == "weights":
+                        practice_model = "Web Tutor · personal model"
+                    elif feedback and feedback.get("lesson"):
                         practice_model = "Web Tutor · saved lesson" if feedback["personal"] else "Web Tutor · AI lesson"
                     elif feedback:
                         practice_model = tutor_name

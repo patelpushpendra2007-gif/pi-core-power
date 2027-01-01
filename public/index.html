@@ -298,10 +298,16 @@
           <button type="button" id="learningUndo" disabled>Undo</button>
           <button type="button" id="learningClear" disabled>Clear</button>
         </div>
+        <p id="learningModel" role="status"></p>
         <details>
           <summary id="learningSummary"></summary>
           <p id="learningInfo"></p>
           <ul id="learningTopics"></ul>
+          <div id="learningPages" hidden>
+            <button type="button" id="learningNewer">Newer</button>
+            <span id="learningPage"></span>
+            <button type="button" id="learningOlder">Older</button>
+          </div>
         </details>
         <details id="syncPanel">
           <summary><span>Device sync</span> <span id="syncState">Off</span></summary>

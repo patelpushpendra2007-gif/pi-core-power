@@ -57,7 +57,13 @@ If a topic is wrong or missing, choose one under the reply and click **Teach** o
 **Sikhao**. Choose **None of these** to teach the tutor to decline a similar question.
 Your correction applies to future matches. You can pause both learning and personalization,
 undo the last update, or clear the saved examples from the question panel.
-Your personal examples and lessons leave the shared model weights unchanged.
+Your personal Web Tutor topic model automatically refits its weights after each new
+example, correction or undo. Try a second question, *CSS Grid or flexbox for gallery
+cards?*, followed by *Mosaic gallery*. Look for **Web Tutor · personal model** when
+learned weights help select a lesson. Exact repeats can reuse a saved label directly.
+The model works in your browser by default. With sync enabled, the server retrains
+and saves it for paired devices. The weight count indicates model size, not accuracy.
+The shared base classifier and the external chat provider keep their original weights.
 
 #### Device sync
 
@@ -73,7 +79,10 @@ snapshot. New examples no longer evict older ones based on a fixed count.
 The app syncs after edits and before concept questions, with retries when connectivity
 returns. Use **Sync now** to refresh manually. **Unlink** removes the browser copy.
 **Clear** on a linked device clears the shared learning at the next successful sync.
-Browser quotas and a 2 MB serialized server profile limit apply. Use sample data only.
+The app sends large imports in batches and displays one page of examples at a time.
+Server predictions use the entire saved profile. The app sets no fixed total profile
+size. Browser capacity, hosting quotas, available memory and request time still apply.
+Use sample data only.
 
 Development uses SQLite under `data/`. For Vercel deployments connect a private
 [Blob store](https://vercel.com/docs/vercel-blob/private-storage) to the project and

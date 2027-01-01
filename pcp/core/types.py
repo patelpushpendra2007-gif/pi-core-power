@@ -187,11 +187,12 @@ class WorkspaceChange(BaseModel):
 
 
 class TutorHint(BaseModel):
-    """A device-local topic prediction for the current question only."""
+    """A personal topic prediction for the current question only."""
 
     topic: str = Field(pattern=r"^(?:[a-z_]{1,32}|learned_[0-9a-f]{20})$")
     confirmed: bool = Field(default=False, strict=True)
     lesson: LearnedLesson | None = None
+    source: Literal["exact", "weights"] | None = None
 
 
 class TutorFeedback(BaseModel):

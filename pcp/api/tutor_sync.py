@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import json
 import os
 import re
 import secrets
@@ -18,10 +17,14 @@ from pcp.api.security import same_origin
 from pcp.core.access import current_access
 from pcp.core.types import TutorHint
 from pcp.tutor.model import load_tutor
-from pcp.tutor.storage import MAX_BYTES, Collision, LocalStore, PrivateBlobStore
+from pcp.tutor.personal import FORMAT, fit, predict
+from pcp.tutor.storage import Collision, LocalStore, PrivateBlobStore, encode
 
 PATH = "/api/tutor/sync"
 CODE = re.compile(r"[A-Za-z0-9_-]{32}")
+# Bound individual HTTP transfers, never the accumulated profile.
+REQUEST_BYTES = 4_000_000
+PAGE_ROWS = 180
 
 
 class Example(TutorHint):
@@ -53,6 +56,14 @@ class SyncRequest(BaseModel):
     profile: str = Field(default="", pattern=r"^(?:[a-f0-9]{24})?$")
     revision: int = Field(default=0, ge=0)
     changes: list[Change] = Field(default_factory=list)
+    page: int = Field(default=0, ge=0)
+    query: list[StrictInt] = Field(default_factory=list, max_length=32)
+
+    @model_validator(mode="after")
+    def validate_query(self):
+        if self.query and (self.query != sorted(set(self.query)) or self.query[0] < 0 or self.query[-1] > 0xffffffff):
+            raise ValueError("Invalid query features")
+        return self
 
 
 def apply_changes(rows, changes):
@@ -63,7 +74,7 @@ def apply_changes(rows, changes):
             continue
         if not change.row:
             raise HTTPException(422, "An example is required.")
-        row = change.row.model_dump(exclude_none=True)
+        row = change.row.model_dump(exclude_none=True, exclude={"source"})
         ids = tuple(row["ids"])
         old = items.get(ids)
         if change.op == "remove":
@@ -75,10 +86,22 @@ def apply_changes(rows, changes):
     return list(items.values())
 
 
+def prepare_snapshot(snapshot, changes):
+    # Upgrade v2 arrays in place on the first sync. Persist weights and labels
+    # together, so a failed fit or write leaves the last trained revision usable.
+    rows = snapshot if isinstance(snapshot, list) else snapshot["rows"]
+    model = None if isinstance(snapshot, list) else snapshot.get("model")
+    updated = apply_changes(rows, changes) if changes else rows
+    if updated == rows and model and model.get("format") == FORMAT:
+        return rows, model, None
+    model = fit(updated)
+    return updated, model, encode({"rows": updated, "model": model})
+
+
 async def update(store, profile, req):
     for _ in range(4):
         try:
-            rev, rows = await store.read(profile)
+            rev, snapshot = await store.read(profile)
             if req.action == "create" and rev:
                 raise HTTPException(409, "Please create a new profile.")
             if not rev and req.action != "create":
@@ -87,14 +110,26 @@ async def update(store, profile, req):
                 raise HTTPException(409, "Refresh and retry sync.")
             if rev and any(c.op == "clear" for c in req.changes) and req.revision != rev:
                 raise HTTPException(409, "Another device has changes. Refresh before clearing.")
-            updated = apply_changes(rows, req.changes)
-            if updated != rows or not rev:
-                body = json.dumps(updated, separators=(",", ":")).encode()
-                if len(body) > MAX_BYTES:
-                    raise HTTPException(413, "This profile is out of sync storage.")
+            rows, model, body = await asyncio.to_thread(prepare_snapshot, snapshot, req.changes)
+            if body is not None:
                 await store.write(profile, rev, body)
                 rev += 1
-            return {"profile": profile[:24], "revision": rev, "rows": updated}
+            pages = max(1, (len(rows) + PAGE_ROWS - 1) // PAGE_ROWS)
+            page = min(req.page, pages - 1) if req.revision == rev else 0
+            stop = len(rows) - page * PAGE_ROWS
+            response = {
+                "profile": profile[:24], "revision": rev,
+                "rows": rows[max(0, stop - PAGE_ROWS):stop],
+                "page": page, "pages": pages,
+                "training": {k: v for k, v in model.items() if k != "weights"},
+            }
+            if req.query:
+                response["prediction"] = predict(rows, model, req.query)
+            if body is not None and len(req.changes) == 1 and req.changes[0].op == "put":
+                previous = snapshot if isinstance(snapshot, list) else snapshot["rows"]
+                ids = req.changes[0].row.ids
+                response["replaced"] = next((row for row in previous if row["ids"] == ids), None)
+            return response
         except Collision:
             await asyncio.sleep(0.08)
     raise HTTPException(409, "Another device is saving. Try again.")
@@ -119,8 +154,8 @@ def install_sync(app, engine, policy):
             raise HTTPException(429, "Please wait a minute before syncing.")
         raw = bytearray()
         async for chunk in request.stream():
-            if len(raw) + len(chunk) > MAX_BYTES * 2:
-                raise HTTPException(413, "This update is too large.")
+            if len(raw) + len(chunk) > REQUEST_BYTES:
+                raise HTTPException(413, "Send this update in smaller batches.")
             raw.extend(chunk)
         try:
             req = SyncRequest.model_validate_json(raw)

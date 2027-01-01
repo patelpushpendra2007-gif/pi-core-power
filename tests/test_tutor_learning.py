@@ -103,6 +103,10 @@ def test_browser_learning_lifecycle():
         assert predict() is None
         teach()
         assert predict() == {"topic": TOPIC, "confirmed": False}
+        assert "4 weights" in page.locator("#learningModel").text_content()
+        prepared = page.evaluate("msg => tutorLearning.prepare(msg)", PROMPT + "Mosaic tiles")
+        assert prepared["tutor_hint"]["source"] == "weights"
+        assert prepared["tutor_hint"]["topic"] == TOPIC
         assert predict("Mosaic tiles 300px") is None
         assert predict("Something unrelated") is None
         assert page.evaluate("tutorLearning.predict('Mosaic tiles')") is None

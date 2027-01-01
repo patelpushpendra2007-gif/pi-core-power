@@ -25,7 +25,9 @@ happened, and which version you used.
   Use only sample text. People sharing a browser profile can access site storage.
   Owner and guest copies are separate. Matching hints may include a saved lesson.
 - **Device sync** is opt-in. A pairing code grants read and write access to one learning
-  profile. Keep it private. Paired devices use a role-specific HttpOnly cookie. Profile
+  profile. Keep it private. Paired devices use a role-specific HttpOnly cookie and send
+  numeric word IDs for predictions. The server derives the personal topic weights from
+  that profile's examples. Anyone with the pairing code can influence those weights. Profile
   sync excludes chat history and the original question field. **Clear** replaces the
   active learning set with an empty one. Disconnected devices may retain cached copies
   until they sync. **Unlink** removes one device's copy and cookie. It leaves the code valid.
