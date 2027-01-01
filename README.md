@@ -393,6 +393,10 @@ On Vercel, configured data, upload, output, plugin, SQLite, and ChromaDB paths a
   high. Gemini 3 and newer get this as a `thinking_level` (their temperature stays at Google's default, as Google
   recommends); Claude gets it as `effort`. Deeper thinking costs tokens and time, not extra requests, so it works
   on the free Gemini quota. With Extended Thinking on, Gemini's thought summary appears under "Thought Process".
+- **Coding and maths questions** in chat use the `reasoning` tier (`gemini-3.8-flash`) with medium thinking, one
+  request per answer. Its free daily quota is small; once it is used up, answers fall back to flash-lite. A model
+  you pick yourself always wins over the tier. Agent runs (Coding Agent, CTF Solver) keep flash-lite, because
+  they make many requests.
 - **Projects**: Create a project in the Web Studio, add project instructions, and upload PDF, DOCX, text, CSV, Markdown, or supported code files. Each project has an isolated ChromaDB collection; relevant passages are retrieved for its chats and cited as project sources. Uploads are limited to 10 MB per file.
 - **Artifacts**: The right drawer keeps generated code and report versions, shows version diffs, and provides copy/download controls. HTML/JS previews run in a sandboxed iframe; Mermaid rendering loads Mermaid from jsDelivr.
 - **MCP tools**: Configure external servers in [`config/mcp_servers.json`](config/mcp_servers.json). Supported transports are `stdio` (including `npx` commands), `streamable-http`, and `sse`. Use `${ENVIRONMENT_VARIABLE}` references for credentials instead of writing secrets into the JSON file. Tools annotated read-only can run directly; other MCP calls require a per-call Allow/Reject decision in the live chat.
