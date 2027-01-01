@@ -6,6 +6,10 @@ window.chatLearning = (() => {
   const toggleKey = () => "pcp-chat-learning-" + (state.auth.owner ? "owner" : "guest");
   let active = false;
   let factsOn = false;
+  let baseOn = false;
+  let only = false;
+  const baseEnabled = () => active && baseOn;
+  const baseOnly = () => baseEnabled() && only;
   let offset = 0;
   let busy = false;
   let profile = null;
@@ -37,12 +41,15 @@ window.chatLearning = (() => {
       save.textContent = "Save correction";
       save.onclick = () => {
         const value = field.value.trim();
-        if (value && value !== card.value) void action("correct",{fact_id:card.id, value});
+        if (value && value !== card.value && (!profile?.base?.updates ||
+            confirm("Save this correction? Your Pi Seed model will also return to its original weights on linked devices."))) {
+          void action("correct",{fact_id:card.id, value});
+        }
       };
       const remove = document.createElement("button");
       remove.textContent = "Forget";
       remove.onclick = () => {
-        if (confirm("Forget this fact and retrain the model on linked devices?")) void action("forget",{fact_id:card.id});
+        if (confirm("Forget this fact and restore original Pi Seed weights on linked devices?")) void action("forget",{fact_id:card.id});
       };
       actions.append(save,remove);
       item.append(title,field,source,actions);
@@ -61,10 +68,22 @@ window.chatLearning = (() => {
     const turns = profile?.turns || 0;
     const preferences = [...(profile?.preferences || [])];
     if (profile?.followup_language) preferences.push(profile.followup_language + " follow-ups");
-    open.textContent = active ? "Chat learning · On" : "Chat learning · Off";
+    open.textContent = baseOnly() ? "Chat learning · Pi Seed only" : active ? "Chat learning · On" : "Chat learning · Off";
     part("Enabled").checked = active;
-    part("FactsEnabled").checked = active && factsOn;
-    part("FactsEnabled").disabled = !active;
+    part("FactsEnabled").checked = active && factsOn && !baseOnly();
+    part("FactsEnabled").disabled = !active || baseOnly();
+    part("BaseEnabled").checked = baseEnabled();
+    part("BaseEnabled").disabled = !active;
+    part("BaseMode").disabled = !baseEnabled();
+    part("BaseMode").value = baseOnly() ? "only" : "auto";
+    const base = profile?.base;
+    part("BaseHint").textContent = !baseEnabled() ? "Training and Pi Seed replies are off on this device." :
+      baseOnly() ? "A tiny model for short text. Try “Explain gravity”. Answers can be wrong. No outside AI or fact lookup." :
+      "Pi Seed can answer familiar questions. Other questions go to regular chat. Sensitive topics and tools skip training.";
+    part("BaseStats").textContent = base ? base.name + " · " + base.parameters.toLocaleString() +
+      " weights · " + base.updates.toLocaleString() + (base.updates === 1 ? " update" : " updates") : "";
+    part("BaseLoss").textContent = base?.updates ? "Last training loss " + base.before.toFixed(3) +
+      " → " + base.after.toFixed(3) + " · " + base.steps.toLocaleString() + " total steps" : "";
     const knowledge = profile?.knowledge || {};
     const count = knowledge.count || 0;
     part("FactSummary").textContent = count + (count === 1 ? " saved fact" : " saved facts");
@@ -83,7 +102,8 @@ window.chatLearning = (() => {
     part("Teach").hidden = !turns || !active;
     part("Paired").hidden = !profile?.revision;
     for (const button of dialog.querySelectorAll("button:not(#clClose)")) button.disabled = busy;
-    part("Reset").disabled = busy || !(turns || count);
+    part("Reset").disabled = busy || !(turns || count || base?.updates);
+    part("BaseReset").disabled = busy || !base?.updates;
     part("FactPrev").disabled = busy || offset === 0;
     part("FactNext").disabled = busy || offset + 10 >= count;
   }
@@ -93,8 +113,9 @@ window.chatLearning = (() => {
     const revision = profile?.revision;
     const body = {action, ...extra};
     let refreshFacts = false;
-    if (["reset","feedback","forget","correct"].includes(action)) body.revision = revision;
-    if (action === "reset" && !confirm("Erase all saved chat facts and preference weights on every linked device? Chat history and Web Tutor will stay as they are.")) return;
+    if (["reset","reset_base","feedback","forget","correct"].includes(action)) body.revision = revision;
+    if (action === "reset_base" && !confirm("Restore original Pi Seed weights on all linked devices? Facts and preferences will stay.")) return;
+    if (action === "reset" && !confirm("Erase saved chat facts, Pi Seed training and preferences on every linked device? Chat history and Web Tutor will stay.")) return;
     if (action === "leave" && !confirm("Unlink this device? Save your private code first to reconnect later.")) return;
     if (action === "join") {
       body.code = part("Input").value.trim();
@@ -102,7 +123,7 @@ window.chatLearning = (() => {
         part("Notice").textContent = "Enter the full 32-character chat code.";
         return;
       }
-      if (profile?.turns && !confirm("Switch to this chat profile? Save your current code first. The profiles stay separate.")) return;
+      if ((profile?.turns || profile?.base?.updates) && !confirm("Switch to this chat profile? Save your current code first. The profiles stay separate.")) return;
     }
     const current = view;
     busy = true;
@@ -139,7 +160,7 @@ window.chatLearning = (() => {
         offset = 0;
       }
       if (action !== "facts") part("Notice").textContent = ({
-        feedback:"Preference updated.", reset:"Chat model reset.", join:"Connected to your chat profile.",
+        feedback:"Preference updated.", reset:"Chat model reset.", reset_base:"Pi Seed restored.", join:"Connected to your chat profile.",
         leave:"Unlinked. Your next enabled chat will start a fresh profile.",
         correct:"Fact corrected and weights retrained.", forget:"Fact removed and model updated."
       })[action] || "";
@@ -173,6 +194,8 @@ window.chatLearning = (() => {
     button.type = "button";
     button.className = "chip";
     button.textContent = stats.fact_used ? "Saved fact · Review" : stats.fact_trained ? "Fact learned · Review" :
+      stats.base_used === false ? "Pi Seed · No confident reply" :
+      stats.base_trained ? "Pi Seed · Trained" : stats.base_trained === false ? "Pi Seed · Training skipped" :
       !stats.updated ? "Learning unavailable" :
       stats.applied?.length ? "Adapted · " + stats.applied.join(" · ") : "Chat learning · " + stats.turns;
     button.onclick = () => {
@@ -187,10 +210,25 @@ window.chatLearning = (() => {
     try {
       active = localStorage.getItem(toggleKey()) !== "off";
       factsOn = localStorage.getItem(toggleKey()+"-facts") !== "off";
+      baseOn = (localStorage.getItem(toggleKey()+"-base") ?? (state.auth.owner ? "on" : "off")) === "on";
+      only = localStorage.getItem(toggleKey()+"-only") === "on";
     }
     catch { active = false; }
     open.hidden = false;
     open.onclick = show;
+    part("BaseReset").onclick = () => action("reset_base");
+    part("BaseEnabled").onchange = e => {
+      baseOn = e.target.checked;
+      try { localStorage.setItem(toggleKey()+"-base",baseOn ? "on" : "off"); }
+      catch { part("Notice").textContent = "This setting lasts only until you reload."; }
+      render();
+    };
+    part("BaseMode").onchange = e => {
+      only = e.target.value === "only";
+      try { localStorage.setItem(toggleKey()+"-only",only ? "on" : "off"); }
+      catch { part("Notice").textContent = "This setting lasts only until you reload."; }
+      render();
+    };
     part("FactsEnabled").onchange = e => {
       factsOn = e.target.checked;
       try { localStorage.setItem(toggleKey()+"-facts",factsOn ? "on" : "off"); }
@@ -229,6 +267,8 @@ window.chatLearning = (() => {
     });
     document.addEventListener("visibilitychange", () => { if (document.hidden) hideCode(); });
     window.addEventListener("storage", e => {
+      if (e.key === toggleKey()+"-base") { baseOn = e.newValue === "on"; render(); }
+      if (e.key === toggleKey()+"-only") { only = e.newValue === "on"; render(); }
       if (e.key === toggleKey()+"-facts") {
         factsOn = e.newValue !== "off";
         render();
@@ -240,5 +280,5 @@ window.chatLearning = (() => {
     render();
   }
 
-  return {bind, record, enabled:() => active, factsEnabled:() => active && factsOn};
+  return {bind, record, enabled:() => active, factsEnabled:() => active && factsOn && !baseOnly(), baseEnabled, baseOnly};
 })();

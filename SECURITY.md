@@ -14,6 +14,15 @@ happened, and which version you used.
   profile contains numeric weights, counters and a small set of categories such as
   language, task type and intent. Preferences produce only fixed presentation
   hints. No preference can grant tool access or change permissions.
+- **Train my Pi Seed model** updates a per-profile copy of the byte language model
+  from eligible new chat exchanges. It defaults on for the owner with chat learning
+  active. Guests opt in separately. The profile stores full neural weights,
+  training counters, loss and one-way prompt/answer fingerprints. Weights can
+  memorize text and fingerprints can confirm guessed pairs. Treat the model as
+  private data. Filters are heuristic. Avoid private or sensitive inputs.
+  Restore original weights to clear learned Pi Seed data across linked devices.
+  This leaves chat history, preferences and facts intact. Normal chat providers
+  may process messages in Auto. Pi Seed only makes no external model calls.
 - With **Learn facts automatically** enabled, the profile also holds extracted topics,
   source category, date, neural weights and plain text. This can include entire
   educational notes and AI explanations. Filters may miss sensitive
@@ -22,7 +31,7 @@ happened, and which version you used.
   with attribution. It is never added to a system prompt, sent to a tool or used as
   authorization. Agreement on terms or an answer does not establish factual correctness.
   A separate model call may see the current message for classification or term checks.
-- The chat pairing code gives access to these preferences and facts and allows changes and
+- The chat pairing code gives access to these preferences, personal model and facts and allows changes and
   reset. Keep the code private. It grants no chat history, Web Tutor or owner access.
   The site uses an HttpOnly cookie scoped to `/api/chat`. Anyone sharing the browser
   profile and role can use it. Unlinking leaves the code valid on other devices.

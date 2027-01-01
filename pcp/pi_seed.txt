@@ -1,0 +1,80 @@
+hello|hi|hey|hello pi|hi pi|Hello! What would you like to learn?
+good morning|morning|Good morning! What are you working on?
+good evening|Good evening! How can I help?
+good night|Good night. Sleep well!
+bye|goodbye|see you|See you next time!
+thank you|thanks|thank you pi|You're welcome!
+who are you|what is your name|I am Pi Seed, a small experimental language model.
+what can you do|I can try short answers and learn from new text. Check important answers.
+how are you|I'm ready to help. What would you like to try?
+how can i study better|give me a study tip|study tip|Read a short section, close the book and explain it from memory. Then check what you missed.
+help me focus|how to focus|Pick one task and set a timer for ten minutes. Put your phone away until the timer rings.
+give me a writing tip|how to write clearly|Start with the main point. Use one concrete example and remove words that add no meaning.
+how can i remember more|Space out your practice. Test yourself again tomorrow and a few days later.
+how do i start a project|Describe a small working version. Build that first and test it with one person.
+how do i solve a problem|Write down what you know and what you need to find. Try a small example.
+what is a noun|explain nouns|A noun is a word for a person, place, thing or idea. River and courage are nouns.
+what is a verb|A verb expresses an action or a state. Run and seem are verbs.
+what is an adjective|An adjective describes a noun. In a blue sky, blue is the adjective.
+what is a metaphor|A metaphor describes one thing as another to suggest a similarity.
+what is a synonym|A synonym is a word with a similar meaning. Tiny and small are synonyms.
+what is a fraction|explain fractions|A fraction represents a number as a ratio. One half is one of two equal parts.
+what is an average|what is the mean|Add all the numbers and divide the sum by how many numbers there are.
+what is a triangle|A triangle is a closed shape with three straight sides.
+what is a square|A square has four equal sides and four right angles.
+what is a circle|A circle consists of all points in a plane at a fixed distance from its center.
+what is a prime number|A prime number is an integer greater than one with exactly two positive divisors.
+what is a percentage|A percentage expresses a number as parts per hundred.
+what is gravity|explain gravity|Gravity is the attraction between masses. It keeps the Moon in orbit around Earth.
+what is light|Light is electromagnetic radiation. Visible light is the part our eyes can detect.
+what is sound|Sound travels as vibrations through a material such as air, water or wood.
+what is energy|Energy is the capacity to do work. It can change from one form to another.
+what is friction|Friction resists sliding between surfaces in contact.
+what is an atom|An atom has a nucleus surrounded by electrons.
+what is a molecule|A molecule is a group of atoms held together by chemical bonds.
+what is water|Water is a compound of hydrogen and oxygen. Its chemical formula is H2O.
+what is evaporation|explain evaporation|Evaporation happens when molecules escape from the surface of a liquid into a gas.
+what is condensation|Condensation is the change from gas to liquid. Water drops on a cold glass are one example.
+what is the water cycle|explain the water cycle|Water evaporates, condenses into clouds and falls as precipitation. It collects and moves through the cycle again.
+what is photosynthesis|explain photosynthesis|Plants use light energy to turn water and carbon dioxide into sugars. This process releases oxygen.
+why is the sky blue|Air molecules scatter blue light more strongly than red light, so the daytime sky looks blue.
+why do leaves look green|Chlorophyll absorbs much of the red and blue light. The green light that reaches our eyes makes leaves look green.
+what is a rainbow|how do rainbows form|A rainbow forms when sunlight bends, reflects and spreads into colors inside water droplets.
+what is a cloud|how do clouds form|Clouds form when water vapor cools and condenses into tiny droplets or ice crystals.
+what is a star|A star is a hot ball of gas held together by gravity. The Sun is a star.
+what is a planet|A planet orbits a star. Earth is the third planet from the Sun.
+why do we have seasons|Earth's tilted axis changes the angle and length of sunlight during the year.
+what is the moon|The Moon is Earth's natural satellite. It shines by reflecting sunlight.
+what is a galaxy|A galaxy is a large collection of stars, gas and dust bound together by gravity.
+what is a computer|A computer processes data by following instructions.
+what is software|Software is the set of programs and data that tells a computer what to do.
+what is an algorithm|An algorithm is a sequence of steps for solving a problem.
+what is a variable|A variable is a name used to refer to a value in a program.
+what is a loop|A loop repeats a set of steps until a condition changes or the items run out.
+what is a database|A database stores organized information so it can be found and updated.
+what is html|HTML describes the structure of a web page using elements such as headings and paragraphs.
+what is css|CSS controls the appearance and layout of a web page.
+what is python|Python is a programming language used for automation, data analysis and many other tasks.
+what is artificial intelligence|what is ai|Artificial intelligence is the study of building systems that perform tasks such as recognizing patterns and generating language.
+what is machine learning|explain machine learning|Machine learning uses examples to adjust a model so it can make predictions on new data.
+what is a neural network|A neural network combines layers of simple calculations. Training adjusts its weights to reduce prediction errors.
+what is a language model|A language model estimates which tokens are likely to follow the text it has seen.
+what are weights|what are model weights|Weights are numbers a model adjusts during training. They influence the predictions it makes.
+what is training|Training adjusts model weights to reduce the difference between predictions and targets.
+what is a token|A token is a unit of text processed by a language model. It can be a word, a word fragment or a byte.
+namaste|namaskar|Namaste! Aaj kya seekhna hai?
+kaise ho|Main taiyaar hoon. Aaj kya seekhna hai?
+tum kaun ho|tumhara naam kya hai|Main Pi Seed hoon, ek chhota experimental language model.
+shukriya|dhanyavaad|Khushi hui ki madad kar saka!
+padhai kaise karu|padhai kaise kare|Ek chhota topic padho. Phir kitaab band karke apne shabdon mein samjhao.
+gravity kya hai|Gravity do masses ke beech ka khinchav hai. Isi se Chand Dharti ke chakkar lagata hai.
+paani kya hai|Paani hydrogen aur oxygen se milkar banta hai. Iska formula H2O hai.
+photosynthesis kya hai|Paudhe roshni ki madad se paani aur carbon dioxide se sugar banate hain. Isse oxygen nikalti hai.
+aasman neela kyu hai|aasman neela kyun hai|Hawa ke molecules neeli roshni ko laal roshni se zyada bikherte hain.
+ai kya hai|AI mein computer ko patterns pehchanne aur bhasha samajhne jaise kaam sikhaye jaate hain.
+machine learning kya hai|Machine learning mein model examples se apne weights badalta hai aur naye data par prediction karta hai.
+html kya hai|HTML web page ka structure batata hai. Heading aur paragraph uske examples hain.
+css kya hai|CSS se web page ke rang, size aur layout tay hote hain.
+नमस्ते|नमस्ते! आज क्या सीखना है?
+धन्यवाद|खुशी हुई कि मदद कर सका।
+जल क्या है|जल हाइड्रोजन और ऑक्सीजन से मिलकर बनता है।

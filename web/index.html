@@ -156,8 +156,8 @@
             <h2>Welcome to Pi Core Power 6.1</h2>
             <p>
               Ask in <strong>Hindi, Hinglish, English, or 25+ languages</strong>.
-              <strong>Chat learning</strong> can save facts, detailed notes and reply preferences
-              on the server. Review or switch it off above. Keep private details out of chat.
+              <strong>Chat learning</strong> can train your private Pi Seed model and save facts
+              and preferences on the server. Review settings above. Keep private details out of chat.
             </p>
             <div class="hero-status-line">
               <span class="hero-status-mark"></span>
@@ -288,11 +288,27 @@
       </div>
       <p id="clLearned" role="status"></p>
     </section>
+    <section class="cl-base" aria-label="Pi Seed base model">
+      <label class="cl-switch"><input type="checkbox" id="clBaseEnabled"> Train my Pi Seed model</label>
+      <p>Use new ordinary text chats to update private model weights on the server.
+        Weights can memorize text. Keep private data out. Linked devices share this model.</p>
+      <div class="cl-model-row">
+        <label for="clBaseMode">Replies</label>
+        <select id="clBaseMode">
+          <option value="auto">Auto · Pi Seed + regular chat</option>
+          <option value="only">Pi Seed only · experimental</option>
+        </select>
+      </div>
+      <p id="clBaseHint"></p>
+      <div id="clBaseStats" role="status"></div>
+      <p id="clBaseLoss"></p>
+      <div class="cl-buttons"><button type="button" id="clBaseReset">Restore original weights</button></div>
+    </section>
     <section class="cl-knowledge" aria-label="Factual learning">
       <label class="cl-switch"><input type="checkbox" id="clFactsEnabled"> Learn facts automatically</label>
       <p>New chats can train your private model on facts, detailed notes and AI explanations.
         Review saved text below. AI answers can be wrong. Keep sensitive details out of chat.
-        Turn this off to pause learning and recall on this device.</p>
+        Editing or forgetting a fact also restores the original Pi Seed weights on linked devices.</p>
       <details id="clFacts">
         <summary id="clFactSummary">Saved facts</summary>
         <p id="clFactStats"></p>

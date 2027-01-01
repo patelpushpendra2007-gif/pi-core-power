@@ -31,7 +31,7 @@ class ChatStore(PrivateBlobStore):
 
 class Control(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["status", "feedback", "reset", "code", "join", "leave", "facts", "correct", "forget"]
+    action: Literal["status", "feedback", "reset", "reset_base", "code", "join", "leave", "facts", "correct", "forget"]
     fact_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{24}$")
     value: str | None = Field(default=None, min_length=1, max_length=OWNER_MESSAGE)
     offset: int = Field(default=0, ge=0)
@@ -56,6 +56,10 @@ def learner(store, code):
 def for_chat(request, req, policy):
     """Issue the device cookie on the first enabled chat, including streaming requests."""
     store = request.app.state.chat_store
+    if req.base_only and (not req.learn_base or not req.learn_chat or not store or
+                          not same_origin(request.headers) or req.attachments or req.project_id or
+                          req.mode in {"code", "ctf"} or req.verify or req.message.lstrip().startswith("/")):
+        raise HTTPException(422, "Pi Seed needs enabled chat learning and a regular text chat without verification.")
     if not req.learn_chat or not store or not same_origin(request.headers):
         return None, None
     name = cookie_name()
@@ -66,6 +70,8 @@ def for_chat(request, req, policy):
         cookie = dict(key=name, value=code, max_age=365 * 86400, **cookie_options(policy))
     model = learner(store, code)
     model.learn_facts = req.learn_facts
+    model.learn_base = req.learn_base
+    model.base_only = req.base_only
     return model, cookie
 
 
@@ -125,7 +131,7 @@ def install_chat_learning(app, engine, policy):
                     if req.revision is None or not req.fact_id or (req.action == "correct" and not req.value):
                         raise HTTPException(422, "Choose a fact from the current profile.")
                     current = await model.commit(req.action, expected=req.revision, fact_id=req.fact_id, value=req.value)
-                elif req.action in {"feedback", "reset"}:
+                elif req.action in {"feedback", "reset", "reset_base"}:
                     if req.revision is None or (req.action == "feedback" and not req.label):
                         raise HTTPException(422, "Choose a preference on the current profile.")
                     current = await model.commit(req.action, req.label, req.revision)

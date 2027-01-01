@@ -35,6 +35,8 @@ class ChatRequest(BaseModel):
     learn_topics: bool = False
     learn_chat: bool = False
     learn_facts: bool = False
+    learn_base: bool = False
+    base_only: bool = False
     session_id: str = "default"
     user_id: str = "default"
     preferred_language: str | None = None

@@ -7,7 +7,7 @@ import math
 import re
 from copy import deepcopy
 
-from pcp import factual
+from pcp import base_lm, factual
 from pcp.core.language import SUPPORTED_LANGUAGES
 from pcp.tutor.storage import Collision, encode
 
@@ -156,6 +156,7 @@ def stats(model, revision):
         "preferences": [COPY[label][0] for label in choices(model, model["last"]).values()],
         "followup_language": SUPPORTED_LANGUAGES[language].name if language else None,
         "knowledge": factual.summary(model.get("knowledge", {})),
+        "base": base_lm.status(model.get("base", {})),
     }
 
 
@@ -172,6 +173,9 @@ class ChatLearner:
         self.features = []
         self.targets = {}
         self.learn_facts = False
+        self.learn_base = False
+        self.base_only = False
+        self.example = None
         self.additions = []
 
     async def load(self):
@@ -190,6 +194,28 @@ class ChatLearner:
                 return card, {**stats(self.model, self.revision), "fact_used": card["source"], "applied": []}
         except Exception:
             return None
+
+    async def compose(self, text):
+        if not self.learn_base or not base_lm.eligible(text):
+            return ""
+        try:
+            if self.model is None:
+                await self.load()
+            return await asyncio.to_thread(base_lm.reply, self.model.get("base", {}), text,
+                                           standalone=self.base_only)
+        except Exception:
+            return ""
+
+    async def prompt_step(self, text):
+        """Private inferences can train on the prompt, never on their own predictions."""
+        if not self.learn_base or not base_lm.eligible(text) or self.model is None:
+            return {}
+        self.example = (text, "")
+        try:
+            async with asyncio.timeout(9):
+                return {**await self.commit("base"), "updated": True}
+        except Exception:
+            return {"updated": False}
 
     async def guide(self, text, intent, language, style, *, allow_language=False):
         try:
@@ -219,22 +245,41 @@ class ChatLearner:
             if self.model["generation"] != generation or (expected is not None and self.revision != expected):
                 raise Collision
             new = deepcopy(self.model)
+            trained = False
             if action == "reset":
                 new = blank(generation + 1)
+            elif action == "reset_base":
+                new.pop("base", None)
+                new["generation"] += 1
             elif action in {"forget", "correct"}:
                 change = {"remove": fact_id} if action == "forget" else {"edit": (fact_id, value)}
                 new["knowledge"] = await asyncio.to_thread(factual.update, new.get("knowledge", {}), **change)
+                # Without a transcript replay buffer, the safe way to unlearn an
+                # example is to discard the personal copy of the language model.
+                new.pop("base", None)
                 new["generation"] += 1
             elif action == "feedback":
                 if not new["last"]:
                     raise ValueError("No chat to rate yet.")
                 axis = next(key for key, options in HEADS.items() if label in options)
                 train(new, new["last"], {axis: label}, feedback=True)
-            else:
+            elif action == "turn":
                 train(new, self.features, self.targets)
                 if self.additions:
                     new["knowledge"] = await asyncio.to_thread(
                         factual.update, new.get("knowledge", {}), self.additions)
+            if self.example and action in {"turn", "base"}:
+                old = new.get("base", {})
+                try:
+                    next_base = await asyncio.to_thread(base_lm.learn, old, *self.example)
+                    trained = next_base is not old
+                    if trained:
+                        new["base"] = next_base
+                except Exception:
+                    # A failed optimizer must not drop an otherwise valid chat/fact.
+                    trained = False
+                if action == "base" and not trained:
+                    return {**stats(self.model, self.revision), "base_trained": False}
             try:
                 await self.store.write(self.profile, self.revision, await asyncio.to_thread(encode, new))
             except Collision:
@@ -242,16 +287,21 @@ class ChatLearner:
                 continue
             self.model = new
             self.revision += 1
-            return stats(new, self.revision)
+            result = stats(new, self.revision)
+            if self.learn_base and action in {"turn", "base"}:
+                result["base_trained"] = trained
+            return result
         raise Collision
 
-    async def finish(self, *, text="", answer="", sources=(), brain=None):
+    async def finish(self, *, text="", answer="", sources=(), brain=None, allow_base=True):
         result = {"updated": False, "applied": [COPY[v][0] for v in self.applied]}
         if self.language:
             result["applied"].append(SUPPORTED_LANGUAGES[self.language].name)
         if self.model is None or not self.features:
             return result
         try:
+            if self.learn_base and allow_base and base_lm.eligible(text) and base_lm.eligible(answer):
+                self.example = (text, answer)
             if self.learn_facts and text and brain:
                 self.additions = await factual.extract(text, answer, sources, brain)
             before = factual.summary(self.model.get("knowledge", {}))
