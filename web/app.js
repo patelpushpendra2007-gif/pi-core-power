@@ -1015,6 +1015,7 @@ async function init() {
   el("sessionLabel").textContent = `Session: ${state.sessionId}`;
   bindEvents();
   await loadAuth();
+  window.chatLearning?.bind();
   const loaders = [loadHealthAndModels(), loadLanguages(), loadTools()];
   if (state.auth.owner) loaders.push(loadProjects());
   await Promise.allSettled(loaders);
@@ -1523,6 +1524,7 @@ async function sendMessage() {
     mode: state.mode,
     extended_thinking: el("extendedThinkingToggle").checked,
     response_style: el("responseStyleSelect").value,
+    learn_chat: window.chatLearning?.enabled() || false,
     project_id: state.activeProjectId || null,
     attachments: [...state.attachments],
   };
@@ -2578,6 +2580,7 @@ function appendAssistantResponse(resp, message = "") {
     : "";
   row.innerHTML = `${thoughtHtml}<div class="msg-bubble markdown-body">${renderMarkdown(resp.answer)}</div>${flagBarHtml}${metaHtml}${detailsHtml}`;
   if (resp.tutor_feedback) window.tutorLearning?.attach(row, message, resp);
+  if (resp.chat_learning) window.chatLearning?.record(row, resp.chat_learning);
   el("chatFeed").appendChild(row);
   const messageElement = row.querySelector(".markdown-body");
   if (typeof window.renderMathInElement === "function" && messageElement) {
@@ -2655,7 +2658,7 @@ async function openMemoryModal() {
           </div>`
         )
         .join("")
-    : "<p>No long-term memories stored yet. Preferences are only saved with your permission.</p>";
+    : "<p>No long-term memories stored yet. Chat learning has separate controls.</p>";
   el("modalBackdrop").classList.remove("hidden");
 }
 

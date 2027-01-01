@@ -238,5 +238,6 @@ class PCPResponse(BaseModel):
     skills_used: list[str] = Field(default_factory=list)
     practice_example: PracticeExample | None = None
     tutor_feedback: TutorFeedback | None = None
+    chat_learning: dict[str, Any] | None = None
     latency_ms: int = 0
     ttft_ms: int = 0

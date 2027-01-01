@@ -175,7 +175,7 @@ class SecurityMiddleware:
     def _check_guest(self, path: str, method: str, client: str) -> tuple[int, str] | None:
         if path in _ANY_METHOD or (path in _PUBLIC_READS and method in {"GET", "HEAD"}):
             return None
-        if path == "/api/tutor/sync" and method == "POST" and self.policy.guest_chat:
+        if path in {"/api/tutor/sync", "/api/chat/learning"} and method == "POST" and self.policy.guest_chat:
             # This route authenticates a separate, limited learning profile.
             return None
         if path in _GUEST_CHAT and self.policy.guest_chat:
