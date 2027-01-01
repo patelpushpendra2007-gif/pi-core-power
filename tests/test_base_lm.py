@@ -26,7 +26,8 @@ def studio(orchestrator):
 
 def test_neural_checkpoint_can_generate_without_dialogue_data():
     seed = lm.seed_weights()
-    assert sum(p.size for p in seed.values()) == lm.PARAMETERS == 101171
+    assert sum(p.size for p in seed.values()) == lm.PARAMETERS > 1_000_000
+    assert len(lm.dialogues()) > 500
     assert all(not p.flags.writeable for p in seed.values())
     assert lm.generate(seed, "Namaste!")[0].startswith("Namaste!")
     assert "attraction" in lm.generate(seed, "Explain gravity")[0]

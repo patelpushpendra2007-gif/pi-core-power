@@ -7,7 +7,7 @@ import math
 import re
 from copy import deepcopy
 
-from pcp import base_lm, factual
+from pcp import base_lm, factual, local_reasoning
 from pcp.core.language import SUPPORTED_LANGUAGES
 from pcp.tutor.storage import Collision, encode
 
@@ -176,6 +176,8 @@ class ChatLearner:
         self.learn_base = False
         self.base_only = False
         self.example = None
+        self.local_kind = ""
+        self.lesson = None
         self.additions = []
 
     async def load(self):
@@ -196,24 +198,52 @@ class ChatLearner:
             return None
 
     async def compose(self, text):
-        if not self.learn_base or not base_lm.eligible(text):
+        if not self.learn_base:
+            return ""
+        safe = base_lm.eligible(text)
+        solved = local_reasoning.solve(text)
+        if solved:
+            self.local_kind = "solver"
+            if safe and base_lm.eligible(solved):
+                self.lesson = (text, solved)
+            return solved
+        if not safe:
             return ""
         try:
             if self.model is None:
                 await self.load()
+            if self.base_only:
+                comparison = await asyncio.to_thread(local_reasoning.compare, text, self.model.get("base", {}))
+                if comparison:
+                    self.local_kind = "comparison"
+                    return comparison
+                lesson = local_reasoning.lesson(text)
+                if lesson and all(base_lm.eligible(field) for field in lesson):
+                    existing = base_lm.protected(self.model.get("base", {}), lesson[0])
+                    if existing and existing != lesson[1]:
+                        self.local_kind = "conflict"
+                        return "A different answer is already protected. I kept the earlier lesson."
+                    self.lesson = lesson
+                    self.local_kind = "lesson"
+                    return "Learning this answer for **" + lesson[0] + "**."
+            if base_lm.protected(self.model.get("base", {}), text):
+                self.local_kind = "retained"
             return await asyncio.to_thread(base_lm.reply, self.model.get("base", {}), text,
                                            standalone=self.base_only)
         except Exception:
             return ""
 
     async def prompt_step(self, text):
-        """Private inferences can train on the prompt, never on their own predictions."""
-        if not self.learn_base or not base_lm.eligible(text) or self.model is None:
+        """Use independent local solutions or user lessons. Never self-distil guesses."""
+        if not self.learn_base or not base_lm.eligible(text) or self.local_kind == "conflict":
             return {}
-        self.example = (text, "")
+        self.example = self.lesson or (text, "")
         try:
-            async with asyncio.timeout(9):
-                return {**await self.commit("base"), "updated": True}
+            async with asyncio.timeout(15):
+                result = await self.commit("base")
+                if self.lesson:
+                    result["protected"] = base_lm.protected(self.model.get("base", {}), self.lesson[0]) == self.lesson[1]
+                return {**result, "updated": True}
         except Exception:
             return {"updated": False}
 
@@ -254,9 +284,8 @@ class ChatLearner:
             elif action in {"forget", "correct"}:
                 change = {"remove": fact_id} if action == "forget" else {"edit": (fact_id, value)}
                 new["knowledge"] = await asyncio.to_thread(factual.update, new.get("knowledge", {}), **change)
-                # Without a transcript replay buffer, the safe way to unlearn an
-                # example is to discard the personal copy of the language model.
-                new.pop("base", None)
+                # Reset shared training. Decoders unrelated to this fact survive.
+                new["base"] = base_lm.without_fact(new.get("base", {}), fact_id)
                 new["generation"] += 1
             elif action == "feedback":
                 if not new["last"]:
@@ -271,7 +300,8 @@ class ChatLearner:
             if self.example and action in {"turn", "base"}:
                 old = new.get("base", {})
                 try:
-                    next_base = await asyncio.to_thread(base_lm.learn, old, *self.example)
+                    linked = [row["id"] for row in self.additions]
+                    next_base = await asyncio.to_thread(base_lm.learn, old, *self.example, fact_ids=linked)
                     trained = next_base is not old
                     if trained:
                         new["base"] = next_base
@@ -305,7 +335,7 @@ class ChatLearner:
             if self.learn_facts and text and brain:
                 self.additions = await factual.extract(text, answer, sources, brain)
             before = factual.summary(self.model.get("knowledge", {}))
-            async with asyncio.timeout(9):
+            async with asyncio.timeout(15):
                 result.update(await self.commit())
                 result["updated"] = True
                 result["fact_trained"] = bool(self.additions and result["knowledge"]["version"] > before["version"])

@@ -14,11 +14,14 @@ from pathlib import Path
 
 import numpy as np
 
-NAME = "Pi Seed v1"
-CHECKPOINT = Path(__file__).with_name("pi_seed_v1.npz")
+from pcp import fact_model
+
+NAME = "Pi Seed v2"
+CHECKPOINT = Path(__file__).with_name("pi_seed_v2.npz")
 CORPUS = Path(__file__).with_name("pi_seed.txt")
+EXTRA = Path(__file__).with_name("pi_seed_v2.txt")
 BOS, TURN, END = 256, 257, 258
-VOCAB, WINDOW, DIM, TOPICS, COND, HIDDEN = 259, 16, 16, 512, 48, 128
+VOCAB, WINDOW, DIM, TOPICS, COND, HIDDEN = 259, 24, 40, 2048, 160, 512
 SHAPES = {"bytes": (VOCAB, DIM), "prompt": (TOPICS, COND),
           "input": (WINDOW * DIM + COND, HIDDEN), "bias": (HIDDEN,),
           "head": (HIDDEN, VOCAB), "output": (VOCAB,)}
@@ -55,16 +58,38 @@ def normalize(text):
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split()).rstrip(" .?!")
 
 
+@lru_cache(maxsize=1)
+def dialogues():
+    pairs = {}
+    for path in (CORPUS, EXTRA):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            *questions, answer = line.split("|")
+            for q in questions:
+                variants = [q]
+                if q.startswith("what is "):
+                    subject = q[8:]
+                    variants += ["explain " + subject, "define " + subject, "tell me about " + subject]
+                if q.endswith(" kya hai"):
+                    variants.append(q[:-8] + " samjhao")
+                for prompt in variants:
+                    if prompt in pairs and pairs[prompt] != answer:
+                        raise ValueError("Contradictory seed example")
+                    pairs[prompt] = answer
+    return tuple(pairs.items())
+
+
 def _tokens(text):
     return np.frombuffer(text.encode("utf-8"), dtype=np.uint8).astype(np.int32)
 
 
-def condition(text):
+def condition(text, buckets=TOPICS):
     # Word features condition every generated token, including the first.
     words = re.findall(r"[\w\u0900-\u097f]+", text)
-    ids = [int.from_bytes(hashlib.blake2s(w.encode(), digest_size=2).digest(), "little") % TOPICS
+    ids = [int.from_bytes(hashlib.blake2s(w.encode(), digest_size=2).digest(), "little") % buckets
            for w in words]
-    counts = np.bincount(ids, minlength=TOPICS).astype(np.float32)
+    counts = np.bincount(ids, minlength=buckets).astype(np.float32)
     return counts / max(1., np.linalg.norm(counts))
 
 
@@ -120,14 +145,21 @@ def adam(w, grads, state, step, lr, *, online=False):
 
 def generate(w, question, budget=768):
     prompt = normalize(question)
-    ctx = [BOS]*WINDOW + _tokens(prompt).tolist() + [TURN]
-    context = np.array(ctx[-WINDOW:], np.int32)[None, :]
-    cond = condition(prompt)[None, :]
+    buckets, width = w["prompt"].shape
+    window = (len(w["input"])-width)//w["bytes"].shape[1]
+    ctx = [BOS]*window + _tokens(prompt).tolist() + [TURN]
+    context = np.array(ctx[-window:], np.int32)[None, :]
+    cond = np.einsum("i,ij->j", condition(prompt, buckets), w["prompt"])
+    offset = np.einsum("i,ij->j", cond, w["input"][-width:]) + w["bias"]
+    matrix = w["input"][:-width]
     data = bytearray()
     scores = []
     # This is a free-running decoder. It never sees a reference continuation.
     for _ in range(budget):
-        p = forward(w, context, cond)[-1][0]
+        h = np.tanh(np.einsum("i,ij->j", w["bytes"][context].ravel(), matrix) + offset)
+        logits = np.einsum("i,ij->j", h, w["head"]) + w["output"]
+        p = np.exp(logits - logits.max())
+        p /= p.sum()
         token = int(p.argmax())
         scores.append(float(p[token]))
         if token == END:
@@ -160,6 +192,9 @@ def seed_weights():
 
 def status(state):
     return {"name": NAME, "parameters": PARAMETERS, "updates": state.get("updates", 0),
+            "dialogues": len(dialogues()), "retained": len(state.get("retained", {})),
+            "retained_parameters": sum(x["net"]["parameters"] for x in state.get("retained", {}).values()),
+            "legacy": bool(state.get("legacy") or state.get("name") == "Pi Seed v1"),
             "tokens": state.get("tokens", 0), "steps": state.get("steps", 0),
             "before": state.get("before"), "after": state.get("after")}
 
@@ -170,25 +205,53 @@ def fingerprint(prompt, answer):
 
 @lru_cache(maxsize=1)
 def _public_pairs():
-    pairs = set()
-    for line in CORPUS.read_text(encoding="utf-8").splitlines():
-        *prompts, answer = line.split("|")
-        pairs.update(fingerprint(q, answer) for q in prompts)
-    return pairs
+    return {fingerprint(q, a) for q, a in dialogues()}
+
+
+def _key(question):
+    return hashlib.sha256(normalize(question).encode()).hexdigest()
+
+
+def protected(state, question):
+    """A later gradient step cannot change an earlier independent decoder."""
+    candidates = [normalize(question)]
+    other = re.fullmatch(r"(?:define|explain|tell me about) (.{1,160})|(.{1,160}) (?:kya hai|samjhao)", candidates[0])
+    if other:
+        candidates.append("what is " + (other[1] or other[2]))
+    for prompt in candidates:
+        key = _key(prompt)
+        entry = state.get("retained", {}).get(key)
+        if entry:
+            answer = fact_model.generate(entry["net"], key)
+            if answer and fingerprint(prompt, answer) == entry["signature"] and eligible(answer):
+                return answer
+    return ""
 
 
 def reply(state, question, *, standalone=False):
     """Gate generated text after decoding. A digest cannot supply an answer."""
     if not eligible(question):
         return ""
-    answer, weakest, mean = generate(restore(state), question)
-    if not answer or not eligible(answer):
-        return ""
+    old = state if state.get("name") == "Pi Seed v1" else state.get("legacy")
+    active = {} if old is state else state
+    retained = protected(active, question)
+    if retained:
+        return retained
+    if old:
+        original = generate(restore(old), question)[0]
+        if original and eligible(original) and fingerprint(question, original) in old.get("checks", ()):
+            return original
+    answer, weakest, mean = generate(restore(active), question)
     match = fingerprint(question, answer)
-    if match in _public_pairs() or match in state.get("checks", ()):
+    if answer and eligible(answer) and (match in _public_pairs() or match in active.get("checks", ())):
         return answer
+    if active:
+        # Retain the immutable public foundation even after personal fine-tuning.
+        seed_answer = generate(seed_weights(), question)[0]
+        if seed_answer and eligible(seed_answer) and fingerprint(question, seed_answer) in _public_pairs():
+            return seed_answer
     # Novel generations are only available in explicitly selected experimental mode.
-    return answer if standalone and weakest >= .65 and mean >= .98 else ""
+    return answer if standalone and weakest >= .65 and mean >= .98 and eligible(answer) else ""
 
 
 def _loss(w, x, y, cond, scale):
@@ -199,19 +262,17 @@ def _loss(w, x, y, cond, scale):
 @lru_cache(maxsize=1)
 def _anchors():
     """Rehearse public seed tokens only. No private chat replay buffer."""
-    rows = []
-    for line in CORPUS.read_text(encoding="utf-8").splitlines():
-        *prompts, answer = line.split("|")
-        rows.extend(examples(q, answer, include_input=False) for q in prompts)
+    rows = [examples(q, a, include_input=False) for q, a in dialogues()]
     return (np.concatenate([r[0] for r in rows]), np.concatenate([r[1] for r in rows]),
-            np.concatenate([r[2][:, None]*r[3] for r in rows]))
+            np.stack([r[3] for r in rows]), np.repeat(np.arange(len(rows)), [len(r[0]) for r in rows]))
 
 
-def learn(state, question, answer):
+def learn(state, question, answer, *, fact_ids=()):
     """Optimize the full checkpoint with a bounded, distributed sample of the turn."""
     # Learn the wording instead of spending limited capacity on emphasis markers.
     answer = re.sub(r"\*\*([^*\n]+)\*\*", r"\1", answer).strip()
-    original = restore(state)
+    legacy = state if state.get("name") == "Pi Seed v1" else state.get("legacy")
+    original = seed_weights() if legacy is state else restore(state)
     w = {k: v.copy() for k, v in original.items()}
     x, y, mask, code = examples(question, answer)
     # Never self-distil generated replies. A model-only turn contributes the prompt.
@@ -226,18 +287,18 @@ def learn(state, question, answer):
     before = _loss(w, x, y, cond, scale)
     optimizer = {}
     steps = 0
-    ax, ay, ac = _anchors()
-    for step in range(1, (81 if answer and len(y) <= 400 else 9)):
+    ax, ay, ac, which = _anchors()
+    for step in range(1, (41 if answer and len(y) <= 300 else 6)):
         ids = rng.choice(len(y), size=256, replace=False) if len(y) > 256 else slice(None)
-        replay = rng.integers(len(ay), size=384)
+        replay = rng.integers(len(ay), size=96)
         strength = scale[ids].sum() * 4 / len(replay)
         _, grads = gradient(w, np.vstack((x[ids], ax[replay])), np.concatenate((y[ids], ay[replay])),
-                            np.vstack((cond[ids], ac[replay])),
+                            np.vstack((cond[ids], ac[which[replay]])),
                             np.concatenate((scale[ids], np.full(len(replay), strength, dtype=np.float32))))
         if step % 5 == 0 and _loss(w, x, y, cond, scale) < .025 and (
                 not answer or generate(w, question)[0] == answer):
             break
-        adam(w, grads, optimizer, step, .003 if answer else .0004, online=True)
+        adam(w, grads, optimizer, step, .002 if answer else .00025, online=True)
         steps = step
     after = _loss(w, x, y, cond, scale)
     if not np.isfinite(after) or after >= before:
@@ -252,32 +313,52 @@ def learn(state, question, answer):
                 break
         else:
             return state
-    raw = _encode(w)
+    raw = b"".join(np.asarray(w[k], dtype="<f2").tobytes() for k in SHAPES)
+    retained = dict(state.get("retained", {}))
+    if answer and eligible(question) and eligible(answer):
+        key = _key(question)
+        if key not in retained:
+            net = fact_model._fit_passages([(key, answer)])
+            retained[key] = {"signature": fingerprint(question, answer), "net": net, "fact_ids": list(fact_ids)}
     checks = list(state.get("checks", []))
     if answer and len(answer.encode()) < 768:
         signature = fingerprint(question, answer)
         if signature not in checks:
             checks.append(signature)
     return {"name": NAME, "updates": state.get("updates", 0)+1,
+            "legacy": legacy, "retained": retained,
             "checks": checks,
             "steps": state.get("steps", 0)+steps, "tokens": state.get("tokens", 0)+len(y),
             "before": round(before, 5), "after": round(after, 5),
             "weights": base64.b64encode(raw).decode("ascii"), "digest": hashlib.sha256(raw).hexdigest()}
 
 
+def without_fact(state, fact_id):
+    """Discard shared updates but retain independently decodable, unrelated lessons."""
+    keep = {k: v for k, v in state.get("retained", {}).items() if fact_id not in v["fact_ids"]}
+    if not keep:
+        return {}
+    return {"name": NAME, "retained": keep}
+
+
 def restore(state):
+    if state and "weights" not in state and "retained" in state:
+        return seed_weights()
     if not state:
         return seed_weights()
     raw = base64.b64decode(state["weights"], validate=True)
-    if (state.get("name") != NAME or len(raw) != PARAMETERS*4 or
+    legacy = state.get("name") == "Pi Seed v1"
+    shapes = ({"bytes": (259, 16), "prompt": (512, 48), "input": (304, 128),
+               "bias": (128,), "head": (128, 259), "output": (259,)} if legacy else SHAPES)
+    if (state.get("name") not in {NAME, "Pi Seed v1"} or len(raw) != (101171*4 if legacy else PARAMETERS*2) or
             hashlib.sha256(raw).hexdigest() != state["digest"]):
         raise ValueError("Invalid personal checkpoint")
-    values = np.frombuffer(raw, dtype="<f4")
+    values = np.frombuffer(raw, dtype="<f4" if legacy else "<f2").astype(np.float32)
     if not np.isfinite(values).all():
         raise ValueError("Non-finite personal checkpoint")
     result = {}
     pos = 0
-    for key, shape in SHAPES.items():
+    for key, shape in shapes.items():
         stop = pos + int(np.prod(shape))
         result[key] = values[pos:stop].reshape(shape)
         pos = stop

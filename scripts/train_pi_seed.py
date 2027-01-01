@@ -1,4 +1,4 @@
-"""Rebuild the original, small Pi Seed v1 checkpoint without any chat data."""
+"""Rebuild Pi Seed v2 from original educational material without chat data."""
 import os
 import sys
 from pathlib import Path
@@ -12,14 +12,8 @@ import numpy as np
 from pcp import base_lm as lm
 
 # Hand-written training material. No provider output, external dataset or user transcript.
-LESSONS = lm.CORPUS.read_text(encoding="utf-8")
-
-
 def dataset():
-    for line in LESSONS.strip().splitlines():
-        *questions, answer = line.split("|")
-        for question in questions:
-            yield question, answer
+    yield from lm.dialogues()
 
 
 def train():
@@ -27,15 +21,17 @@ def train():
     pairs = list(dataset())
     data = [lm.examples(q, a) for q, a in pairs]
     x, y, mask = [np.concatenate([row[i] for row in data]) for i in range(3)]
-    conditions = np.concatenate([m[:, None]*c for _, _, m, c in data])
+    conditions = np.stack([d[3] for d in data])
+    prompts = np.repeat(np.arange(len(data)), [len(d[0]) for d in data])
     weights = np.where(mask, 1., .1).astype(np.float32)
     print(len(pairs), "dialogues", len(y), "tokens", lm.PARAMETERS, "parameters")
     w = lm.initialize()
     state = {}
-    for step in range(1, 3601):
-        ids = rng.integers(len(y), size=256)
-        loss, grads = lm.gradient(w, x[ids], y[ids], conditions[ids], weights[ids])
-        lm.adam(w, grads, state, step, .006 if step < 2600 else .002)
+    for step in range(1, 6001):
+        ids = rng.integers(len(y), size=192)
+        cond = conditions[prompts[ids]] * mask[ids, None]
+        loss, grads = lm.gradient(w, x[ids], y[ids], cond, weights[ids])
+        lm.adam(w, grads, state, step, .0025 if step < 4100 else .0008)
         if step % 600 == 0:
             print(step, "loss", round(loss, 4), lm.generate(w, "hello"))
     scores = [(a, lm.generate(w, q)) for q, a in pairs]

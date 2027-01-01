@@ -17,9 +17,11 @@ happened, and which version you used.
 - **Train my Pi Seed model** updates a per-profile copy of the byte language model
   from eligible new chat exchanges. It defaults on for the owner with chat learning
   active. Guests opt in separately. The profile stores full neural weights,
-  training counters, loss and one-way prompt/answer fingerprints. Weights can
-  memorize text and fingerprints can confirm guessed pairs. Treat the model as
-  private data. Filters are heuristic. Avoid private or sensitive inputs.
+  training counters, loss, older v1 weights when present and one-way fingerprints.
+  Independent decoders can reproduce protected answers exactly. Fingerprints
+  can confirm guessed prompts or pairs. Treat all weights as private data.
+  Filters are heuristic. Avoid private or sensitive inputs. Editing or deleting a
+  saved fact can leave independently taught copies in protected answers.
   Restore original weights to clear learned Pi Seed data across linked devices.
   This leaves chat history, preferences and facts intact. Normal chat providers
   may process messages in Auto. Pi Seed only makes no external model calls.

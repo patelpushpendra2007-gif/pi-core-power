@@ -245,25 +245,36 @@
     </section>
     <section class="cl-base" aria-label="Pi Seed base model">
       <label class="cl-switch"><input type="checkbox" id="clBaseEnabled"> Train my Pi Seed model</label>
-      <p>Use new ordinary text chats to update private model weights on the server.
-        Weights can memorize text. Keep private data out. Linked devices share this model.</p>
+      <p>Train on new text chats and keep eligible answers in separate private weights.
+        Linked devices share this learning. Keep private details out of chat.</p>
       <div class="cl-model-row">
         <label for="clBaseMode">Replies</label>
         <select id="clBaseMode">
           <option value="auto">Auto · Pi Seed + regular chat</option>
-          <option value="only">Pi Seed only · experimental</option>
+          <option value="only">Pi Seed only · no external AI</option>
         </select>
       </div>
       <p id="clBaseHint"></p>
       <div id="clBaseStats" role="status"></div>
+      <p id="clBaseRetention"></p>
       <p id="clBaseLoss"></p>
+      <details id="clLocalExamples">
+        <summary>Try a problem or teach an answer</summary>
+        <p>Pick an example to edit it in chat. These examples use Pi Seed only.</p>
+        <button type="button" data-local-example="Solve 2x + 3y = 13, x - y = 4">Solve simultaneous equations</button>
+        <button type="button" data-local-example="Integrate 3x^2 + 2x from 0 to 4">Calculate a definite integral</button>
+        <button type="button" data-local-example="Compare velocity and acceleration">Compare two concepts</button>
+        <button type="button" data-local-example="Shortest path A to D: A-B=4, B-C=1, A-D=10, C-D=2">Find the shortest route</button>
+        <button type="button" data-local-example="All robins are birds. All birds are animals. Pip is a robin. Is Pip an animal?">Follow a chain of rules</button>
+        <button type="button" data-local-example="Teach: What is the capital of Navora? | Lumen Bay">Teach a question and answer</button>
+      </details>
       <div class="cl-buttons"><button type="button" id="clBaseReset">Restore original weights</button></div>
     </section>
     <section class="cl-knowledge" aria-label="Factual learning">
       <label class="cl-switch"><input type="checkbox" id="clFactsEnabled"> Learn facts automatically</label>
       <p>New chats can train your private model on facts, detailed notes and AI explanations.
         Review saved text below. AI answers can be wrong. Keep sensitive details out of chat.
-        Editing or forgetting a fact also restores the original Pi Seed weights on linked devices.</p>
+        Changing a fact resets shared training and removes linked lessons. Unrelated protected answers remain.</p>
       <details id="clFacts">
         <summary id="clFactSummary">Saved facts</summary>
         <p id="clFactStats"></p>
