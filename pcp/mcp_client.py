@@ -74,10 +74,19 @@ class MCPClientManager:
                     "error": "Each MCP server needs a unique non-empty name.",
                 }
                 continue
+            if definition.get("enabled", True) is False:
+                self._server_status[name] = {
+                    "connected": False,
+                    "enabled": False,
+                    "transport": definition.get("transport", "stdio"),
+                    "tools": [],
+                    "error": "",
+                }
+                continue
             try:
                 session = await self._connect_server(definition)
                 self._sessions[name] = session
-                tool_result = await asyncio.wait_for(session.list_tools(), timeout=15)
+                tool_result = await asyncio.wait_for(session.list_tools(), timeout=20)
                 registered: list[str] = []
                 for tool in tool_result.tools:
                     adapter = _MCPTool(self, name, tool)
@@ -91,6 +100,14 @@ class MCPClientManager:
                     "tools": registered,
                     "error": "",
                 }
+            except (RuntimeError, ValueError, FileNotFoundError) as exc:
+                self._server_status[name] = {
+                    "connected": False,
+                    "transport": definition.get("transport", "stdio"),
+                    "tools": [],
+                    "error": str(exc),
+                }
+                logger.warning("Skipping MCP server %s: %s", name, exc)
             except Exception as exc:
                 self._server_status[name] = {
                     "connected": False,

@@ -141,3 +141,59 @@ def test_project_index_falls_back_to_isolated_sqlite_vectors(isolated_config, mo
 
     manager.delete_project(first["id"])
     assert manager.retrieve(second["id"], "OAuth access tokens")
+
+
+def test_mcp_config_registers_sarvam_without_hardcoded_secret() -> None:
+    from pathlib import Path
+
+    config_path = Path(__file__).resolve().parents[1] / "config" / "mcp_servers.json"
+    raw = config_path.read_text(encoding="utf-8")
+    assert "sk_" not in raw
+    payload = json.loads(raw)
+    servers = payload.get("servers", [])
+    sarvam = next((item for item in servers if item.get("name") == "sarvam"), None)
+    assert sarvam is not None
+    assert sarvam["transport"] == "stdio"
+    assert sarvam["command"] == "uvx"
+    assert sarvam["args"] == ["sarvam-mcp"]
+    assert sarvam["env"]["SARVAM_API_KEY"] == "${SARVAM_API_KEY}"
+
+
+async def test_mcp_disabled_and_missing_env_are_skipped_cleanly(isolated_config, monkeypatch) -> None:
+    monkeypatch.delenv("MISSING_MCP_TEST_KEY", raising=False)
+    config_path = isolated_config.root_dir / "config" / "mcp_servers.json"
+    config_path.write_text(
+        json.dumps(
+            {
+                "servers": [
+                    {
+                        "name": "disabled_srv",
+                        "transport": "stdio",
+                        "command": "uvx",
+                        "args": ["nope"],
+                        "enabled": False,
+                    },
+                    {
+                        "name": "missing_env_srv",
+                        "transport": "stdio",
+                        "command": "uvx",
+                        "args": ["nope"],
+                        "env": {"API_KEY": "${MISSING_MCP_TEST_KEY}"},
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    manager = MCPClientManager(isolated_config, ToolRegistry())
+    await manager.connect_all()
+    try:
+        statuses = {item["name"]: item for item in manager.status()["servers"]}
+        assert statuses["disabled_srv"]["connected"] is False
+        assert statuses["disabled_srv"]["enabled"] is False
+        assert statuses["disabled_srv"]["error"] == ""
+        assert statuses["missing_env_srv"]["connected"] is False
+        assert "MISSING_MCP_TEST_KEY" in statuses["missing_env_srv"]["error"]
+    finally:
+        await manager.close()
+
