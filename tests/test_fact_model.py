@@ -252,6 +252,26 @@ def test_numeric_comparisons_and_scientific_terms_keep_their_meaning():
         assert not factual.eligible(raw + " " + tail)
 
 
+async def test_educational_context_is_scoped_to_checked_provider_output(orchestrator):
+    question = "Explain cloud formation."
+    answer = ("Key Observations\nThe temperature profile affects condensation. Water droplets form "
+              "as moist air rises and cools. Wind transports water vapor. Collection / storage "
+              "depends on local weather. A simple fractional example is " + r"$\frac{1}{2}$.")
+    brain = orchestrator.brain
+    provider = FakeLLMProvider("gemini", json_responder=lambda *_: {"terms": ["condensation", "droplets"]})
+    brain.register_provider("gemini", provider)
+    assert not factual.eligible(answer)
+    cards = await factual.extract(question, answer, [], brain)
+    book = factual.update({}, cards)
+    recalled = factual.recall(book, "Cloud formation detail mein samjhao")
+    assert recalled["value"] == factual.passage(answer) and "1∕2" in recalled["value"]
+    assert factual.fact("Cloud formation", answer, "corrected") is None
+    for tail in ["My profile contains details.", "The API key is abc.", "Personal details.", "https://example.org"]:
+        assert not await factual.extract(question, answer + " " + tail, [], brain)
+    provider.json_responder = lambda *_: {}
+    assert not await factual.extract(question, answer, [], brain)
+
+
 def test_correction_can_expand_one_short_fact_without_losing_its_neighbour():
     small = factual.fact("Photosynthesis", "Sugar production", "user")
     neighbour = factual.fact("Capital of Navora", "Lumen Bay", "user")
