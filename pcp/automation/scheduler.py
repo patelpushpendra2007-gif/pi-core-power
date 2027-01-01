@@ -124,10 +124,20 @@ class TaskScheduler:
                     state TEXT NOT NULL DEFAULT 'active',
                     next_run_at TEXT NOT NULL,
                     last_run_at TEXT DEFAULT '',
+                    last_status TEXT DEFAULT '',
+                    last_output TEXT DEFAULT '',
                     created_at TEXT NOT NULL
                 )
                 """
             )
+            existing = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(scheduled_tasks)").fetchall()
+            }
+            if "last_status" not in existing:
+                conn.execute("ALTER TABLE scheduled_tasks ADD COLUMN last_status TEXT DEFAULT ''")
+            if "last_output" not in existing:
+                conn.execute("ALTER TABLE scheduled_tasks ADD COLUMN last_output TEXT DEFAULT ''")
             conn.commit()
 
     def create(
@@ -226,7 +236,14 @@ class TaskScheduler:
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def mark_ran(self, task_id: str, ran_at: datetime | None = None) -> dict[str, Any] | None:
+    def mark_ran(
+        self,
+        task_id: str,
+        ran_at: datetime | None = None,
+        *,
+        status: str = "completed",
+        output: str = "",
+    ) -> dict[str, Any] | None:
         task = self.get(task_id)
         if task is None:
             return None
@@ -237,10 +254,37 @@ class TaskScheduler:
         else:
             next_iso = task["next_run_at"]
             new_state = "completed"
+        clean_status = (status or "completed").strip()[:40]
+        clean_output = (output or "").strip()[:4000]
         with self._connect() as conn:
             conn.execute(
-                "UPDATE scheduled_tasks SET state = ?, last_run_at = ?, next_run_at = ? WHERE id = ?",
-                (new_state, ts.isoformat(), next_iso, task_id),
+                """
+                UPDATE scheduled_tasks
+                SET state = ?, last_run_at = ?, next_run_at = ?, last_status = ?, last_output = ?
+                WHERE id = ?
+                """,
+                (new_state, ts.isoformat(), next_iso, clean_status, clean_output, task_id),
             )
             conn.commit()
         return self.get(task_id)
+
+    async def run_due(
+        self,
+        runner: Any,
+        now: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        """Execute all currently due active tasks with ``await runner(task)`` and record outcomes."""
+        executed: list[dict[str, Any]] = []
+        run_ts = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        for task in self.get_due(now=run_ts):
+            try:
+                result = await runner(task)
+                output = str(result or "")
+                status = "completed"
+            except Exception as exc:
+                output = f"Error: {exc}"
+                status = "failed"
+            updated = self.mark_ran(task["id"], ran_at=run_ts, status=status, output=output)
+            if updated is not None:
+                executed.append(updated)
+        return executed

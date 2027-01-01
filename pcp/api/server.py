@@ -210,10 +210,30 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
+        scheduler_task: asyncio.Task[None] | None = None
         try:
             await pcp_engine.mcp.connect_all()
+            poll_raw = os.getenv("PCP_SCHEDULER_POLL_SECONDS", "").strip()
+            if not policy.hosted and poll_raw.isdigit() and int(poll_raw) >= 15:
+                interval = int(poll_raw)
+
+                async def _poll_schedules() -> None:
+                    while True:
+                        await asyncio.sleep(interval)
+                        try:
+                            await pcp_engine.run_due_schedules()
+                        except Exception:
+                            pass
+
+                scheduler_task = asyncio.create_task(_poll_schedules())
             yield
         finally:
+            if scheduler_task is not None:
+                scheduler_task.cancel()
+                try:
+                    await scheduler_task
+                except asyncio.CancelledError:
+                    pass
             await pcp_engine.mcp.close()
 
     app = FastAPI(title=__app_name__, version=__version__, lifespan=lifespan)
@@ -862,6 +882,11 @@ def create_app(orchestrator: PCPOrchestrator | None = None) -> FastAPI:
             return {"task": task}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/schedules/run-due")
+    async def run_due_schedules() -> dict[str, Any]:
+        executed = await pcp_engine.run_due_schedules()
+        return {"executed": executed, "count": len(executed)}
 
     @app.post("/api/schedules/{task_id}/state")
     async def update_schedule_state(task_id: str, req: ScheduleStateRequest) -> dict[str, Any]:

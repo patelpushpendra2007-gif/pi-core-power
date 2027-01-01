@@ -166,6 +166,26 @@ class PCPOrchestrator:
         self.memory.short_term.compact_session(session_id, user_id, summary, language)
         return {"session_id": session_id, "summary": summary}
 
+    async def run_due_schedules(self) -> list[dict[str, Any]]:
+        """Execute all currently due scheduled tasks in owner context and store their outcomes."""
+        from pcp.core.access import OWNER, reset_access, set_access
+
+        async def _execute(task: dict[str, Any]) -> str:
+            token = set_access(OWNER)
+            try:
+                resp = await self.handle_message(
+                    text=task["prompt"],
+                    session_id=f"schedule-{task['id']}",
+                    user_id="scheduler",
+                    skip_clarification=True,
+                    mode="balanced",
+                )
+                return resp.answer
+            finally:
+                reset_access(token)
+
+        return await self.scheduler.run_due(_execute)
+
     async def handle_message(self, *args: Any, **kwargs: Any) -> PCPResponse:
         """Answer one message. The chosen mode sets how deeply the model thinks for every call it makes."""
         token = set_reasoning_effort(_EFFORT_BY_MODE.get(str(kwargs.get("mode", "balanced")), "low"))

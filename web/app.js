@@ -245,7 +245,45 @@ async function openSkillsModal() {
   }));
   const empty = emptyNote("No skills yet. Add a folder with a SKILL.md file to skills/ in your workspace.");
   const errors = (data.errors || []).map((message) => emptyNote(`Skipped ${message}`));
-  el("modalBody").replaceChildren(...(cards.length ? cards : [empty]), ...errors);
+  const children = [...(cards.length ? cards : [empty]), ...errors];
+  if (state.auth.owner) {
+    const details = document.createElement("details");
+    details.className = "card-item";
+    const summary = document.createElement("summary");
+    summary.textContent = "+ Create custom skill (SKILL.md)";
+    summary.style.cursor = "pointer";
+    summary.style.fontWeight = "600";
+    const form = document.createElement("form");
+    form.style.cssText = "display:flex;flex-direction:column;gap:8px;margin-top:10px;";
+    form.innerHTML = `
+      <input name="name" placeholder="slug-name (e.g., api-audit)" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" />
+      <input name="description" placeholder="Short description of when to use it" required />
+      <input name="keywords" placeholder="Trigger keywords (comma-separated, optional)" />
+      <textarea name="instructions" rows="4" placeholder="Step-by-step Markdown instructions" required></textarea>
+      <button type="submit" class="btn-primary">Save Custom Skill</button>
+    `;
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const res = await postJson("/api/skills/create", {
+        name: String(fd.get("name") || "").trim(),
+        description: String(fd.get("description") || "").trim(),
+        keywords: String(fd.get("keywords") || "").trim(),
+        instructions: String(fd.get("instructions") || "").trim(),
+        category: "custom",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: "Failed to save skill." }));
+        notify(err.detail || "Failed to save skill.");
+        return;
+      }
+      notify("Custom skill saved.");
+      await openSkillsModal();
+    });
+    details.append(summary, form);
+    children.unshift(details);
+  }
+  el("modalBody").replaceChildren(...children);
   el("modalBackdrop").classList.remove("hidden");
 }
 
@@ -1731,7 +1769,10 @@ async function openSchedulesModal() {
         </select>
         <input id="schedExpr" placeholder="0 9 * * 1-5 or 2027-01-02T09:00:00Z" required />
       </div>
-      <button type="submit" class="btn-primary">Create Scheduled Task</button>
+      <div class="inline-controls">
+        <button type="submit" class="btn-primary">Create Scheduled Task</button>
+        <button type="button" id="schedRunDueBtn" class="btn-secondary">Run due now</button>
+      </div>
     </form>`;
   const listHtml = tasks.length
     ? tasks
@@ -1741,6 +1782,7 @@ async function openSchedulesModal() {
               <strong>${escapeHtml(t.title)}</strong> <small>[${escapeHtml(t.state)} · ${escapeHtml(t.schedule_type)}]</small><br>
               <small>${escapeHtml(t.cron_expression || t.fire_time)} · Next: ${escapeHtml(t.next_run_at)}</small><br>
               <small>${escapeHtml(t.prompt)}</small>
+              ${t.last_status ? `<br><small><strong>Last (${escapeHtml(t.last_status)}):</strong> ${escapeHtml((t.last_output || "").slice(0, 180))}</small>` : ""}
             </div>
             <div style="display:flex;gap:6px;">
               <button type="button" class="btn-secondary" data-sched-toggle="${escapeHtml(t.id)}" data-next-state="${t.state === "active" ? "paused" : "active"}">${t.state === "active" ? "Pause" : "Resume"}</button>
@@ -1753,6 +1795,13 @@ async function openSchedulesModal() {
   const body = el("modalBody");
   body.innerHTML = formHtml + listHtml;
   el("modalBackdrop").classList.remove("hidden");
+
+  el("schedRunDueBtn")?.addEventListener("click", async () => {
+    const resp = await postJson("/api/schedules/run-due", {});
+    const out = await resp.json().catch(() => ({ count: 0 }));
+    notify(`Executed ${out.count || 0} due scheduled task(s).`);
+    openSchedulesModal();
+  });
 
   el("scheduleCreateForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
