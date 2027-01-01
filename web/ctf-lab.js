@@ -115,6 +115,12 @@
       prompt: "Create a structured CTF OSINT verification checklist for this clue: ",
     },
     {
+      cat: "CTF Web Coach (HINT / GUIDED / WALKTHROUGH)",
+      desc: "Authorized-only web CTF mentor with Scope Gate, Attack Surface table, Source→Sink static review, epistemic tags ([OBSERVED]/[INFERRED]/[ASSUMPTION]), non-destructive probes, and CWE/OWASP fixes.",
+      cmds: ["Use inside authorized labs only: picoCTF / HTB / TryHackMe / PortSwigger / local Docker"],
+      prompt: "/ctf-web-coach Mode: HINT | Platform: [picoCTF/HTB/PortSwigger/local] | Status: [retired/live] | Target/Source: ",
+    },
+    {
       cat: "Privilege Escalation Audit (8-Repo Master)",
       desc: "Audit & harden sudo policy, SUID/SGID, capabilities, cron/PATH/wildcards, docker/lxd groups, writable configs, and outdated kernels (Ignitetechnologies).",
       cmds: ["find / -perm -4000 -type f 2>/dev/null  # audit SUID binaries", "getcap -r / 2>/dev/null  # audit Linux capabilities"],

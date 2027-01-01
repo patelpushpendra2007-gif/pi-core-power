@@ -191,3 +191,28 @@ def test_ctf_wiki_skills_load_and_route(orchestrator) -> None:
 
     assert orchestrator.skills.select("Hello") == []
     assert orchestrator.skills.select("Resume the last task") == []
+
+
+def test_ctf_web_coach_skill_loads_and_routes(orchestrator) -> None:
+    skill = orchestrator.skills.get("ctf-web-coach")
+    assert skill is not None
+    assert skill.category == "CTF"
+    for marker in (
+        "Scope & Authorization Gate",
+        "Attack Surface Table",
+        "[OBSERVED]",
+        "Hard Refusals",
+    ):
+        assert marker in skill.body
+
+    for prompt in (
+        "Start web ctf coach in hint mode for my picoCTF web challenge",
+        "Help me build an attack surface table for this PortSwigger lab",
+        "Walk me through this DVWA source to sink review in guided mode",
+    ):
+        selected = orchestrator.skills.select(prompt)
+        assert any(s.name == "ctf-web-coach" for s in selected), prompt
+
+    assert orchestrator.skills.select("Hello") == []
+    assert orchestrator.skills.select("Resume the last task") == []
+
