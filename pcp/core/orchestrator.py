@@ -15,6 +15,7 @@ from typing import Any
 from pcp.agents.coordinator import MultiAgentCoordinator
 from pcp.brain.base import BrainNotConfiguredError, track_models
 from pcp.brain.manager import BrainManager
+from pcp import base_lm
 from pcp.chat_learning import ChatLearner
 from pcp.agents.code_agent import CodeAgent, CodeAgentResult
 from pcp.config.loader import PCPConfig, load_config
@@ -323,10 +324,12 @@ class PCPOrchestrator:
 
         # A private fact may answer a direct lookup. Its text is never an
         # instruction to the general model, a tool, or a specialist agent.
-        fact_turn = (chat_learner is not None and chat_learner.learn_facts and not attachments
+        plain_turn = (chat_learner is not None and not attachments
                      and not project_id and not skill and mode in {"balanced", "deep", "critical"}
                      and not self.router.is_critical_query(user_text)
                      and not any(item.category == "ctf" for item in active_skills))
+        standalone = bool(chat_learner and chat_learner.base_only)
+        fact_turn = plain_turn and chat_learner.learn_facts and not standalone
         if fact_turn and not force_verify:
             learned = await chat_learner.lookup(user_text)
             if learned:
@@ -352,12 +355,31 @@ class PCPOrchestrator:
                 answer = f"{value}\n\n{card['topic']} · {source}"
                 verdict = self.safety.check_output(answer, lang_code=lang_info.code)
                 if verdict.allowed:
+                    report.update(await chat_learner.prompt_step(user_text))
                     await emit_token(answer)
                     return PCPResponse(
                         answer=answer, session_id=session_id, language=lang_info, safety=verdict,
                         provider_used="private-facts", model_used=card["model"], chat_learning=report,
                         latency_ms=_elapsed_ms(start_time), ttft_ms=first_token_ms or _elapsed_ms(start_time),
                     )
+
+        # Base-only requests never fall through to a provider, retrieval or tools.
+        if standalone or (plain_turn and chat_learner.learn_base and not force_verify):
+            generated = await chat_learner.compose(user_text) if plain_turn else ""
+            if generated and not self.safety.check_output(generated, lang_code=lang_info.code).allowed:
+                generated = ""
+            if generated or standalone:
+                report = await chat_learner.prompt_step(user_text) if plain_turn else {}
+                report["base_used"] = bool(generated)
+                answer = generated or ("Pi Seed could not produce a reliable reply. Try a simpler question "
+                                       "or switch to Auto in Chat learning.")
+                await emit_token(answer)
+                return PCPResponse(
+                    answer=answer, session_id=session_id, language=lang_info, safety=safety_in,
+                    provider_used="pi-seed" if generated else "pi-seed-abstain",
+                    model_used=base_lm.NAME, chat_learning=report,
+                    latency_ms=_elapsed_ms(start_time), ttft_ms=first_token_ms or _elapsed_ms(start_time),
+                )
 
         # 3. Route, retrieve memory, and prefetch research evidence concurrently.
         is_fast_path = mode == "critical" or self.router.is_critical_query(user_text)
@@ -629,7 +651,8 @@ class PCPOrchestrator:
                 and not draft_answer.startswith(("LLM API request failed:", "The agent stopped before it finished:",
                                                  "Multi-agent plan prepared, but no cloud LLM"))):
             chat_learning = await chat_learner.finish(
-                text=user_text if fact_turn and not pending_proposals and not saved_memories else "",
+                text=user_text if plain_turn and not pending_proposals and not saved_memories else "",
+                allow_base=not (tool_traces or memories or sources or compact_summary or route.is_critical),
                 answer=draft_answer, sources=sources, brain=self.brain,
             )
         return PCPResponse(

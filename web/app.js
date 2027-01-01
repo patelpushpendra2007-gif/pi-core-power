@@ -1497,6 +1497,11 @@ async function sendMessage() {
   const input = el("promptInput");
   const text = input.value.trim();
   if (!text && !state.attachments.length) return;
+  if (window.chatLearning?.baseOnly() && (text.startsWith("/") || state.attachments.length ||
+      state.activeProjectId || ["code","ctf"].includes(state.mode) || el("forceVerifyToggle").checked)) {
+    notify("Pi Seed only supports regular text. Switch to Auto for other tasks.");
+    return;
+  }
   if (state.streaming && state.activeController) state.activeController.abort();
 
   if (!state.welcomeNode) {
@@ -1526,6 +1531,8 @@ async function sendMessage() {
     response_style: el("responseStyleSelect").value,
     learn_chat: window.chatLearning?.enabled() || false,
     learn_facts: window.chatLearning?.factsEnabled() || false,
+    learn_base: window.chatLearning?.baseEnabled() || false,
+    base_only: window.chatLearning?.baseOnly() || false,
     project_id: state.activeProjectId || null,
     attachments: [...state.attachments],
   };
